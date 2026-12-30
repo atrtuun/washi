@@ -66,3 +66,35 @@ jobs:
               --title "Washi ${TAG#v}" \
               --generate-notes
           fi
+
+  publish-snap:
+    name: Publish the Snap to the Store
+    needs: [publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Download the Snap package
+        uses: actions/download-artifact@v8
+        with:
+          name: snap-package
+          path: snap-artifact
+
+      - name: Locate the Snap package
+        id: snap
+        run: |
+          shopt -s nullglob
+          snaps=(snap-artifact/*.snap)
+          if [ "${#snaps[@]}" -ne 1 ]; then
+            echo "Expected exactly one .snap artifact, found ${#snaps[@]}" >&2
+            exit 1
+          fi
+          echo "file=${snaps[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the Snap to the Store
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.snap.outputs.file }}
+          release: stable

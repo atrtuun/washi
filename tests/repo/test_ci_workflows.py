@@ -93,12 +93,30 @@ class CiWorkflowsTest(unittest.TestCase):
             ]
             self.assertEqual(channels, ["9.x/stable"])
 
-    def test_snap_publish_triggers_on_release_and_manual_dispatch(self):
-        triggers = _triggers(_workflow("snap-publish.yml"))
+    def test_snap_publish_triggers_on_manual_dispatch_only(self):
+        workflow = _workflow("snap-publish.yml")
+        triggers = _triggers(workflow)
 
-        self.assertIn("release", triggers)
         self.assertIn("workflow_dispatch", triggers)
         self.assertNotIn("push", triggers)
+        self.assertNotIn("release", triggers)
+        self.assertEqual(
+            triggers["workflow_dispatch"]["inputs"]["channel"]["options"],
+            ["edge", "beta", "candidate", "stable"],
+        )
+
+        steps = workflow["jobs"]["build-and-publish"]["steps"]
+        publish_steps = [
+            step
+            for step in steps
+            if isinstance(step, dict)
+            and step.get("uses") == "snapcore/action-publish@v1"
+        ]
+        self.assertEqual(len(publish_steps), 1)
+        self.assertEqual(
+            publish_steps[0]["env"]["SNAPCRAFT_STORE_CREDENTIALS"],
+            "${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}",
+        )
 
     def test_flatpak_workflow_references_the_real_manifest(self):
         job = _workflow("package.yml")["jobs"]["flatpak"]
@@ -134,6 +152,36 @@ class CiWorkflowsTest(unittest.TestCase):
         packages = _workflow("release.yml")["jobs"]["packages"]
 
         self.assertEqual(packages["uses"], "./.github/workflows/package.yml")
+
+    def test_release_publishes_snap_to_stable_after_github_release(self):
+        jobs = _workflow("release.yml")["jobs"]
+        self.assertIn("publish-snap", jobs)
+
+        publish_snap = jobs["publish-snap"]
+        needs = publish_snap["needs"]
+        needs_list = [needs] if isinstance(needs, str) else list(needs)
+        self.assertIn("publish", needs_list)
+
+        steps = [step for step in publish_snap["steps"] if isinstance(step, dict)]
+        download_steps = [
+            step
+            for step in steps
+            if step.get("uses") == "actions/download-artifact@v8"
+        ]
+        self.assertEqual(len(download_steps), 1)
+        self.assertEqual(download_steps[0]["with"]["name"], "snap-package")
+
+        publish_steps = [
+            step
+            for step in steps
+            if step.get("uses") == "snapcore/action-publish@v1"
+        ]
+        self.assertEqual(len(publish_steps), 1)
+        self.assertEqual(publish_steps[0]["with"]["release"], "stable")
+        self.assertEqual(
+            publish_steps[0]["env"]["SNAPCRAFT_STORE_CREDENTIALS"],
+            "${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}",
+        )
 
     def test_local_workflow_and_action_references_exist(self):
         for path in WORKFLOWS.glob("*.yml"):

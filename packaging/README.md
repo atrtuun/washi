@@ -7,7 +7,7 @@ Snap, where snapd exports the desktop entry as `washi_washi.desktop`.
 | Format | Location | Status |
 | --- | --- | --- |
 | Flatpak (Flathub) | `packaging/flatpak/` | Built in CI; Flathub submission pending |
-| Snap | `snap/` | Built in CI; published to the Store by `snap-publish.yml` |
+| Snap | `snap/` | Built in CI; published to the Store by `release.yml` (`stable`) and `snap-publish.yml` (manual) |
 | Debian | `packaging/debian/` | Built in CI on Ubuntu 24.04 |
 | RPM | `packaging/rpm/` | Built in CI on Fedora 42 |
 | Arch (AUR) | `packaging/aur/` | Recipe ready; published manually after a tag |
@@ -49,12 +49,13 @@ git push origin main --tags    # once a remote is configured
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. It checks that the tag
 matches `CMakeLists.txt` (and every package format), re-runs CI, builds all
-packages, and creates a GitHub Release with the artifacts attached. Re-running
-the workflow uploads over the existing release instead of failing.
+packages, creates a GitHub Release with the artifacts attached, and publishes
+the verified Snap to the Snap Store `stable` channel (using the
+`SNAPCRAFT_STORE_CREDENTIALS` secret). Re-running the workflow uploads over the
+existing release instead of failing.
 
-`snap-publish.yml` publishes the Snap to `stable` when a GitHub Release is
-published, and supports manual publishing (`workflow_dispatch`) to `edge`,
-`beta`, `candidate`, or `stable`.
+`.github/workflows/snap-publish.yml` supports manual publishing
+(`workflow_dispatch`) to `edge`, `beta`, `candidate`, or `stable`.
 
 AUR and Flathub are not automated. Regenerate the AUR checksums with
 `updpkgsums` after the tag exists, and submit the Flatpak from Flathub's own

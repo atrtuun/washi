@@ -266,8 +266,8 @@ git push origin main --tags
 tag. Pushing a `v*` tag runs
 [`.github/workflows/release.yml`](./.github/workflows/release.yml), which checks
 that the tag matches `CMakeLists.txt` and every package format, re-runs CI,
-builds `.deb`, `.rpm`, Snap, and Flatpak artifacts, and publishes a GitHub
-Release.
+builds `.deb`, `.rpm`, Snap, and Flatpak artifacts, publishes a GitHub Release,
+and publishes the verified Snap to the Snap Store `stable` channel.
 
 ---
 
