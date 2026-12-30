@@ -1,0 +1,37 @@
+name: Install Qt 6 toolchain and test runtime
+description: >
+  Install C++20/CMake/Ninja build dependencies and the X11/XWayland, OpenGL,
+  font, and xcb runtime libraries used for building and headless QtTest runs
+  on Ubuntu 24.04 (Qt 6.4.2 baseline).
+
+runs:
+  using: composite
+  steps:
+    - name: Install Qt 6 development and runtime packages
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          cmake \
+          g++ \
+          ninja-build \
+          pkg-config \
+          qt6-base-dev \
+          qt6-svg-dev \
+          libsqlite3-dev \
+          libxcb1-dev \
+          libxcb-shape0-dev \
+          libdbus-1-3 \
+          libegl1 \
+          libfontconfig1 \
+          libgl1 \
+          libxcursor1 \
+          libxcb-cursor0 \
+          libxcb-icccm4 \
+          libxcb-image0 \
+          libxcb-keysyms1 \
+          libxcb-render-util0 \
+          libxcb-xfixes0 \
+          libxcb-xinerama0 \
+          libxkbcommon-x11-0 \
+          libxkbcommon0

@@ -1,0 +1,35 @@
+Source: washi
+Section: utils
+Priority: optional
+Maintainer: Aung Thura Tun <aungthura.htun.contact@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               cmake (>= 3.22),
+               ninja-build,
+               pkgconf | pkg-config,
+               qt6-base-dev (>= 6.4.2),
+               qt6-svg-dev (>= 6.4.2),
+               libsqlite3-dev,
+               libxcb1-dev,
+               libxcb-shape0-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/atrtuun/washi
+Vcs-Git: https://github.com/atrtuun/washi.git
+Vcs-Browser: https://github.com/atrtuun/washi
+
+Package: washi
+Architecture: any
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+         libxcursor1
+Recommends: qt6-image-formats-plugins
+Description: sticky notes for your Linux desktop
+ Washi is a lightweight, offline sticky-notes application for catching quick
+ thoughts without leaving what you are doing. Notes live in a local SQLite
+ database with no account, cloud sync, or telemetry.
+ .
+ Features include seven color themes (including Charcoal dark mode), rich text,
+ nested lists, interactive checklists, in-note find, a searchable Notes List,
+ corner stickers, always-on-top pinning, and notes that fold into draggable
+ floating circles. It runs on X11 and through XWayland on Wayland sessions,
+ with or without a system tray.

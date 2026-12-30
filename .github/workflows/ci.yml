@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install metadata validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            appstream \
+            desktop-file-utils \
+            python3-yaml
+
+      - name: Check version consistency
+        run: python3 scripts/check_versions.py
+
+      - name: Validate AppStream metadata
+        run: appstreamcli validate --no-net io.github.atrtuun.washi.metainfo.xml
+
+      - name: Validate native desktop entry
+        run: desktop-file-validate packaging/io.github.atrtuun.washi.desktop
+
+      - name: Verify production source purity
+        run: |
+          if grep -rnE 'washi-dev|Washi \(Dev\)' src/; then
+            echo "Found development-only strings in src/" >&2
+            exit 1
+          fi
+
+      - name: Run repository validation tests
+        run: python3 -m unittest discover -s tests/repo -v
+
+  qt64:
+    name: Qt 6.4.2 baseline (${{ matrix.preset }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release]
+
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6 toolchain and runtime
+        uses: ./.github/actions/install-qt-toolchain
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Run CTest
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure
+
+      - name: Audit Release binary and staged install
+        if: matrix.preset == 'release'
+        run: |
+          if nm -u build/release/libwashi_preqt.a | grep -E 'QApplication|\bQt6|EVP_|libcrypto|XOpenDisplay'; then
+            echo "Forbidden symbol found in libwashi_preqt.a" >&2
+            exit 1
+          fi
+          if readelf -d build/release/washi | grep NEEDED | grep -E 'libcrypto|libX11\.so|libwayland-client'; then
+            echo "Forbidden shared library linked into washi" >&2
+            exit 1
+          fi
+          rm -rf /tmp/washi-stage
+          cmake --install build/release --prefix /tmp/washi-stage
+          test -x /tmp/washi-stage/bin/washi
+          test -f /tmp/washi-stage/share/washi/assets/tray_icon.png
+          test -f /tmp/washi-stage/share/applications/io.github.atrtuun.washi.desktop
+          test -f /tmp/washi-stage/share/metainfo/io.github.atrtuun.washi.metainfo.xml
+          test -f /tmp/washi-stage/share/icons/hicolor/512x512/apps/io.github.atrtuun.washi.png
+          test ! -e /tmp/washi-stage/bin/washi-dev
+          test ! -e /tmp/washi-stage/bin/washi_bench_10notes
+          rm -rf /tmp/washi-stage
+
+  build-fedora:
+    name: Modern Qt6 build (Fedora 42)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: fedora:42
+
+    env:
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      - name: Install build and Qt 6 toolchain
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            ca-certificates \
+            cmake \
+            gcc-c++ \
+            git \
+            libxcb-devel \
+            ninja-build \
+            pkgconf-pkg-config \
+            qt6-qtbase-devel \
+            qt6-qtsvg-devel \
+            sqlite-devel
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake --preset release
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Run CTest
+        run: ctest --preset release --output-on-failure
+
+  packages:
+    name: Packages
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/package.yml

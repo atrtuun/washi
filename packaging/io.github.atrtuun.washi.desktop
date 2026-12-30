@@ -1,0 +1,21 @@
+[Desktop Entry]
+Name=Washi
+GenericName=Sticky Notes
+Comment=Bring color, warmth, and the timeless simplicity of paper stickies to your desktop
+Exec=washi %U
+Icon=io.github.atrtuun.washi
+Terminal=false
+Type=Application
+Categories=Utility;TextEditor;
+Keywords=sticky;notes;note;memo;post-it;pad;washi;
+StartupNotify=false
+StartupWMClass=washi
+Actions=NewNote;NotesList;
+
+[Desktop Action NewNote]
+Name=New Note
+Exec=washi --new-note
+
+[Desktop Action NotesList]
+Name=Notes List
+Exec=washi --notes-list

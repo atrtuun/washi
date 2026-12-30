@@ -1,0 +1,146 @@
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      retention-days:
+        description: How long to keep the built packages as workflow artifacts.
+        required: false
+        type: number
+        default: 7
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: Debian package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install the Debian build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            debhelper \
+            dpkg-dev \
+            fakeroot \
+            libsqlite3-dev \
+            libxcb-shape0-dev \
+            libxcb1-dev \
+            ninja-build \
+            pkg-config \
+            qt6-base-dev \
+            qt6-svg-dev
+
+      - name: Build the package
+        run: make deb
+
+      - name: Upload the Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: build/deb/*.deb
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 7 }}
+
+  rpm:
+    name: RPM package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: fedora:42
+
+    steps:
+      - name: Install git for the checkout
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            ca-certificates \
+            git \
+            gzip \
+            make \
+            tar
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install the RPM build toolchain
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            cmake \
+            gcc-c++ \
+            libxcb-devel \
+            ninja-build \
+            pkgconf-pkg-config \
+            qt6-qtbase-devel \
+            qt6-qtsvg-devel \
+            rpm-build \
+            sqlite-devel
+
+      - name: Build the package
+        run: make rpm
+
+      - name: Collect the package
+        run: |
+          mkdir -p dist
+          cp build/rpm/RPMS/*/*.rpm dist/
+
+      - name: Upload the RPM package
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 7 }}
+
+  snap:
+    name: Snap package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build the Snap package
+        id: build
+        uses: snapcore/action-build@v1
+        with:
+          snapcraft-channel: 9.x/stable
+
+      - name: Upload the Snap package
+        uses: actions/upload-artifact@v4
+        with:
+          name: snap-package
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days || 7 }}
+
+  flatpak:
+    name: Flatpak bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      options: --privileged
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build the Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: packaging/flatpak/io.github.atrtuun.washi.yml
+          bundle: washi.flatpak
+          artifact-name: flatpak-bundle
+          # The app source is a local `type: dir`, which the action's cache
+          # would not invalidate when src/ changes. Rebuild from scratch.
+          cache: false

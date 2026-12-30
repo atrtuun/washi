@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream metainfo — the canonical, machine-readable identity of this app.
+
+  The <id> below is the reverse-DNS application ID (io.github.atrtuun.washi).
+  Software centres (GNOME Software, KDE Discover), Snap Store, Flathub, and
+  AppStream-aware storefronts key off this ID.
+-->
+<component type="desktop-application">
+  <id>io.github.atrtuun.washi</id>
+
+  <name>Washi</name>
+  <summary>Sticky notes for your Linux desktop</summary>
+
+  <!-- metadata_license covers THIS file; project_license covers the code. -->
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <developer id="io.github.atrtuun">
+    <name>Aung Thura Tun</name>
+  </developer>
+
+  <description>
+    <p>
+      A little place to put things down before you forget them. You're in the
+      middle of something and a thought shows up: a name, a link, something you
+      promised someone. Washi lets you catch it in a second and get back to what
+      you were doing.
+    </p>
+    <p>
+      A note can stay open on your screen, or fold down into a small circle that
+      floats there until you need it again. No setup, no account, no folders to
+      sort — just a note, right now.
+    </p>
+    <p>What Washi gives you:</p>
+    <ul>
+      <li>Notes you can reach from any app: fold them into draggable floating circles when you need space, keep them on your desktop, or pin important ones on top</li>
+      <li>Just enough formatting: bold, italic, underline, strikethrough, nested bullet and numbered lists, and checklists you can tick off</li>
+      <li>Fast lookup: search inside any note with Ctrl+F, or browse everything you've saved in the searchable Notes List</li>
+      <li>Seven paper themes (including Charcoal dark mode) so you can tell notes apart at a glance, even when folded into circles</li>
+      <li>Corner stickers from the built-in set or your own images, with adjustable placement, size, opacity, and note text size</li>
+      <li>Keyboard shortcuts throughout, a two-click delete so you never lose a note by accident, and optional launch at login</li>
+      <li>Works on X11 and Wayland, with or without a system tray</li>
+    </ul>
+    <p>
+      Your notes stay in a local SQLite database on your computer and nowhere
+      else. There is no account, no cloud sync, no telemetry, and no heavy
+      knowledge-base folders or backlinks to manage.
+    </p>
+  </description>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Keep sticky notes open beside your work or fold them into floating circles</caption>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-1.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Seven paper themes including Charcoal dark mode and per-note pinning</caption>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-2.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Rich text, interactive checklists, in-note find, and a searchable Notes List</caption>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-3.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Customize corner stickers, fold notes into circles, and open the tray menu</caption>
+      <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-4.png</image>
+    </screenshot>
+  </screenshots>
+
+  <launchable type="desktop-id">io.github.atrtuun.washi.desktop</launchable>
+
+  <url type="homepage">https://github.com/atrtuun/washi</url>
+  <url type="bugtracker">https://github.com/atrtuun/washi/issues</url>
+  <url type="vcs-browser">https://github.com/atrtuun/washi</url>
+
+  <categories>
+    <category>Utility</category>
+  </categories>
+
+  <keywords>
+    <keyword>notes</keyword>
+    <keyword>sticky</keyword>
+    <keyword>washi</keyword>
+    <keyword>memo</keyword>
+    <keyword>reminder</keyword>
+    <keyword>desktop</keyword>
+    <keyword>postit</keyword>
+  </keywords>
+
+  <!-- No objectionable content of any kind; an empty element means "all none". -->
+  <content_rating type="oars-1.1" />
+
+  <!-- Desktop-only: needs a pointer for dragging, resizing, and the tray. -->
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#FFF176</color>
+    <color type="primary" scheme_preference="dark">#2E3436</color>
+  </branding>
+
+  <releases>
+    <release version="1.0.0" date="2026-12-30" />
+  </releases>
+</component>

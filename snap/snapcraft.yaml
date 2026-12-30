@@ -1,0 +1,288 @@
+name: washi
+title: Washi
+base: core24
+version: '1.0.0'
+platforms:
+  amd64:
+summary: Sticky notes for your Linux desktop
+icon: snap/gui/washi.png
+description: |
+  A little place to put things down before you forget them.
+
+  You're in the middle of something and a thought shows up: a name, a link,
+  something you promised someone. Washi lets you catch it in a second and get
+  back to what you were doing.
+
+  A note can stay open on your screen, or fold down into a small circle that
+  floats there until you need it again. No setup, no account, no folders to
+  sort — just a note, right now.
+
+  What Washi gives you:
+  - Notes you can reach from any app: fold them into draggable floating circles
+    when you need space, keep them on your desktop, or pin important ones on top
+  - Just enough formatting: bold, italic, underline, strikethrough, nested
+    bullet and numbered lists, and checklists you can tick off
+  - Fast lookup: search inside any note with Ctrl+F, or browse everything
+    you've saved in the searchable Notes List
+  - Seven paper themes (yellow, green, pink, purple, blue, gray, and Charcoal
+    dark mode) so you can tell notes apart at a glance, even when folded into
+    circles
+  - Corner stickers from the built-in set or your own images, with adjustable
+    placement, size, opacity, and note text size
+  - Keyboard shortcuts throughout, a two-click delete so you never lose a note
+    by accident, and optional launch at login
+  - Works on X11 and Wayland, with or without a system tray
+
+  Good to know before you install:
+  Your notes stay in a local SQLite database on your computer and nowhere else.
+  There is no account, no cloud sync with your phone or other computers, no
+  telemetry, and no full knowledge base with folders, tags, or backlinks.
+
+grade: stable
+confinement: strict
+compression: lzo
+
+license: GPL-3.0-or-later
+contact: aungthura.htun.contact@gmail.com
+issues: https://github.com/atrtuun/washi/issues
+source-code: https://github.com/atrtuun/washi
+website: https://github.com/atrtuun/washi
+
+apps:
+  washi:
+    command: usr/bin/washi
+    desktop: gui/washi.desktop
+    # Opt-in for snapd's autostart-sync: the session agent watches
+    # $SNAP_USER_DATA/.config/autostart/ and mirrors entries into the
+    # real ~/.config/autostart/ only when this attribute is declared.
+    # Keep this basename aligned with config::kAppName + ".desktop".
+    autostart: washi.desktop
+    plugs:
+      - desktop
+      - desktop-legacy
+      - gsettings
+      - home
+      - icon-themes
+      - wayland
+      - x11
+    environment:
+      # Prefer xcb (works natively on X11, and via XWayland on Wayland
+      # sessions). Native Wayland forbids clients from setting absolute
+      # window positions, so per-note geometry won't persist across
+      # restarts under wayland-egl. xcb gives consistent geometry behavior
+      # on both display servers.
+      QT_QPA_PLATFORM: xcb
+      # Skip libqxdgdesktopportal.so D-Bus probe during QApplication() init;
+      # Washi styles its own QSS palette, reads GTK cursor/scaling in xcursor
+      # and motion directly, and avoids the ~100ms Snap portal theme query.
+      QT_QPA_PLATFORMTHEME: generic
+      QT_PLUGIN_PATH: $SNAP/usr/lib/x86_64-linux-gnu/qt6/plugins
+      XCURSOR_PATH: $SNAP/data-dir/icons
+      XKB_CONFIG_ROOT: $SNAP/usr/share/X11/xkb
+      FONTCONFIG_PATH: $SNAP/etc/fonts
+      FONTCONFIG_FILE: $SNAP/etc/fonts/fonts.conf
+      LD_LIBRARY_PATH: $SNAP/usr/lib/x86_64-linux-gnu:$SNAP/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
+      PATH: $SNAP/usr/bin:$SNAP/bin:$PATH
+
+plugs:
+  icon-themes:
+    interface: content
+    target: $SNAP/data-dir/icons
+    default-provider: gtk-common-themes
+
+layout:
+  /usr/share/X11/XErrorDB:
+    symlink: $SNAP/usr/share/X11/XErrorDB
+  /usr/share/X11/locale:
+    symlink: $SNAP/usr/share/X11/locale
+
+parts:
+  runtime-deps:
+    plugin: nil
+    stage-packages:
+      - libqt6core6t64
+      - libqt6gui6t64
+      - libqt6widgets6t64
+      - libqt6dbus6t64
+      - libqt6svg6
+      - qt6-image-formats-plugins
+      - libsqlite3-0
+      - libegl1
+      - libfontconfig1
+      - libglib2.0-bin
+      - libx11-6
+      - libx11-xcb1
+      - libxcb1
+      # core24's Qt 6.4.2 libQt6XcbQpa dynamically loads libXcursor.so.1 via
+      # QLibrary("Xcursor", 1), while Qt 6.5+ uses libxcb-cursor0.
+      - libxcursor1
+      - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-randr0
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-shm0
+      - libxcb-sync1
+      - libxcb-util1
+      - libxcb-xfixes0
+      - libxcb-xkb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - xkb-data
+    override-prime: |
+      craftctl default
+      mkdir -p "$CRAFT_PRIME/data-dir/icons"
+      LIBDIR="$CRAFT_PRIME/usr/lib/x86_64-linux-gnu"
+      QT6PLUG="$LIBDIR/qt6/plugins"
+
+      # Washi uses pure CPU-rasterized Qt Widgets and only needs GLVND stubs
+      # (libEGL, libGLX, libOpenGL, libGLdispatch) linked by libQt6Gui.
+      rm -rf "$LIBDIR/dri" "$LIBDIR/gbm" "$LIBDIR/ts0" \
+             "$CRAFT_PRIME/usr/share/drirc.d" \
+             "$CRAFT_PRIME/usr/share/glvnd" \
+             "$CRAFT_PRIME/etc/glvnd" \
+             "$CRAFT_PRIME/etc/vulkan" \
+             "$CRAFT_PRIME/etc/sensors.d"
+      rm -f "$CRAFT_PRIME/etc/sensors3.conf" "$CRAFT_PRIME/etc/ts.conf" \
+            "$LIBDIR"/libLLVM*.so* \
+            "$LIBDIR"/libgallium*.so* \
+            "$LIBDIR"/libvulkan*.so* \
+            "$LIBDIR"/libz3*.so* \
+            "$LIBDIR"/libGLX_mesa*.so* \
+            "$LIBDIR"/libGLX_indirect.so* \
+            "$LIBDIR"/libEGL_mesa*.so* \
+            "$LIBDIR"/libgbm*.so* \
+            "$LIBDIR"/libGL.so* \
+            "$LIBDIR"/libdrm_intel*.so* \
+            "$LIBDIR"/libdrm_amdgpu*.so* \
+            "$LIBDIR"/libsensors*.so* \
+            "$LIBDIR"/libwayland-client*.so* \
+            "$LIBDIR"/libXxf86vm*.so* \
+            "$LIBDIR"/libXext*.so* \
+            "$LIBDIR"/libxcb-dri3*.so* \
+            "$LIBDIR"/libxcb-present*.so* \
+            "$LIBDIR"/libxcb-glx*.so* \
+            "$LIBDIR"/libxcb-xinerama*.so* \
+            "$LIBDIR"/libxshmfence*.so*
+
+      # Unused Qt6 platforms (Wayland/EGLFS/VNC/framebuffer/headless), GTK3 theme,
+      # raw /dev/input generic drivers, and XCB GL integrations (+ their library cascade).
+      rm -rf "$QT6PLUG/generic" "$QT6PLUG/xcbglintegrations" \
+             "$CRAFT_PRIME/usr/share/libinput" \
+             "$CRAFT_PRIME/usr/share/libwacom" \
+             "$CRAFT_PRIME/lib/udev" \
+             "$CRAFT_PRIME/usr/lib/udev"
+      rm -f "$QT6PLUG"/platforms/libqeglfs.so \
+            "$QT6PLUG"/platforms/libqvnc.so \
+            "$QT6PLUG"/platforms/libqwayland-*.so \
+            "$QT6PLUG"/platforms/libqlinuxfb.so \
+            "$QT6PLUG"/platforms/libqvkkhrdisplay.so \
+            "$QT6PLUG"/platforms/libqoffscreen.so \
+            "$QT6PLUG"/platforms/libqminimal.so \
+            "$QT6PLUG"/platformthemes/libqgtk3.so \
+            "$QT6PLUG"/imageformats/libqpdf.so \
+            "$LIBDIR"/libinput*.so* \
+            "$LIBDIR"/libwacom*.so* \
+            "$LIBDIR"/libgudev-1.0*.so* \
+            "$LIBDIR"/libmtdev*.so* \
+            "$LIBDIR"/libts*.so*
+
+      # Washi supports PNG (built-in), WebP, JPEG, SVG (+ GIF/ICO). Dropping the
+      # unused qt6-image-formats plugins also stops Qt6 from dlopen-ing their
+      # codecs into RAM at startup.
+      rm -f "$QT6PLUG"/imageformats/libqtiff.so \
+            "$QT6PLUG"/imageformats/libqmng.so \
+            "$QT6PLUG"/imageformats/libqicns.so \
+            "$QT6PLUG"/imageformats/libqtga.so \
+            "$QT6PLUG"/imageformats/libqwbmp.so \
+            "$LIBDIR"/libtiff*.so* \
+            "$LIBDIR"/libLerc*.so* \
+            "$LIBDIR"/libjbig*.so* \
+            "$LIBDIR"/libdeflate*.so* \
+            "$LIBDIR"/libmng*.so* \
+            "$LIBDIR"/liblcms2*.so*
+
+      # Unused ICU tool/test/iostream libraries (libQt6Core links only icui18n/icuuc/icudata).
+      rm -f "$LIBDIR"/libicutu*.so* \
+            "$LIBDIR"/libicutest*.so* \
+            "$LIBDIR"/libicuio*.so*
+
+      # Unreachable staged fonts ($SNAP/etc/fonts/fonts.conf scans host /usr/share/fonts
+      # mounted by the desktop plug) and unreachable MIME XML / update-mime-database / libxml2.
+      rm -rf "$CRAFT_PRIME/usr/share/fonts" \
+             "$CRAFT_PRIME/usr/share/mime"
+      rm -f "$CRAFT_PRIME/usr/bin/update-mime-database" \
+            "$LIBDIR"/libxml2*.so*
+
+      # Unused CLI utilities (keep usr/bin/washi and usr/bin/gsettings).
+      rm -f "$CRAFT_PRIME/usr/bin"/fc-* \
+            "$CRAFT_PRIME/usr/bin/gapplication" \
+            "$CRAFT_PRIME/usr/bin/gdbus" \
+            "$CRAFT_PRIME/usr/bin/gio" \
+            "$CRAFT_PRIME/usr/bin/gio-querymodules" \
+            "$CRAFT_PRIME/usr/bin/glib-compile-schemas" \
+            "$CRAFT_PRIME/usr/bin/gresource"
+
+      # Distro metadata, Xsession/init scripts, manpages, and non-copyright docs.
+      # Keep copyright files for shipped packages and $CRAFT_PRIME/share/doc/washi/.
+      rm -rf "$CRAFT_PRIME/usr/share/man" \
+             "$CRAFT_PRIME/usr/share/bash-completion" \
+             "$CRAFT_PRIME/usr/share/apport" \
+             "$CRAFT_PRIME/usr/share/lintian" \
+             "$CRAFT_PRIME/usr/share/bug" \
+             "$CRAFT_PRIME/usr/share/doc-base" \
+             "$CRAFT_PRIME/usr/share/gettext" \
+             "$CRAFT_PRIME/usr/share/pkgconfig" \
+             "$CRAFT_PRIME/etc/init.d" \
+             "$CRAFT_PRIME/etc/X11/Xsession" \
+             "$CRAFT_PRIME/etc/X11/Xsession.d" \
+             "$CRAFT_PRIME/etc/X11/Xsession.options" \
+             "$CRAFT_PRIME/etc/X11/Xreset" \
+             "$CRAFT_PRIME/etc/X11/Xreset.d" \
+             "$CRAFT_PRIME/etc/X11/Xresources"
+      for pkg in libllvm* mesa-* libgl1-mesa-dri libglx-mesa0 libegl-mesa0 \
+                 libgbm1 libgl1 libvulkan1 libdrm-* libsensors* \
+                 libwayland-client0 libxxf86vm1 libxext6 libxcb-dri3-0 \
+                 libxcb-present0 libxshmfence1 libxcb-glx0 libxcb-xinerama0 \
+                 libinput* libwacom* libgudev* libmtdev* libts0* \
+                 fonts-dejavu* shared-mime-info libxml2 libtiff6 liblerc4 \
+                 libjbig0 libdeflate0 libmng2 liblcms2-2 lsb-base x11-common; do
+        rm -rf "$CRAFT_PRIME/usr/share/doc"/$pkg
+      done
+      if [ -d "$CRAFT_PRIME/usr/share/doc" ]; then
+        find "$CRAFT_PRIME/usr/share/doc" \( -type f -o -type l \) ! -name copyright -delete
+        find "$CRAFT_PRIME/usr/share/doc" -type d -empty -delete
+      fi
+      find "$CRAFT_PRIME/lib" "$CRAFT_PRIME/usr/lib" "$CRAFT_PRIME/etc" -type d -empty -delete 2>/dev/null || true
+
+  washi:
+    after: [runtime-deps]
+    plugin: cmake
+    cmake-generator: Ninja
+    source: .
+    build-packages:
+      - cmake
+      - g++
+      - ninja-build
+      - pkg-config
+      - qt6-base-dev
+      - qt6-svg-dev
+      - libsqlite3-dev
+      - libxcb1-dev
+      - libxcb-shape0-dev
+    cmake-parameters:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_PREFIX=/usr
+      - -DBUILD_TESTING=OFF
+      - -DWASHI_BUILD_DEV_TOOLS=OFF
+      - -DWASHI_INSTALL_DESKTOP_FILES=OFF
+    override-build: |
+      craftctl default
+      strip --strip-unneeded "$CRAFT_PART_INSTALL/usr/bin/washi"
+      mkdir -p "$CRAFT_PART_INSTALL/share/doc/washi"
+      cp "$CRAFT_PROJECT_DIR/LICENSE" "$CRAFT_PROJECT_DIR/LICENSE-MIT" \
+        "$CRAFT_PART_INSTALL/share/doc/washi/"
+      mkdir -p "$CRAFT_PART_INSTALL/gui"
+      cp -r "$CRAFT_PROJECT_DIR/snap/gui/"* "$CRAFT_PART_INSTALL/gui/"

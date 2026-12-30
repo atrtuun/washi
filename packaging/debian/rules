@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DBUILD_TESTING=OFF \
+		-DWASHI_BUILD_DEV_TOOLS=OFF
+
+override_dh_auto_test:
+	@echo "Skipping the GUI test suite during the package build."
+
+override_dh_auto_install:
+	dh_auto_install
+	install -Dm644 LICENSE-MIT debian/washi/usr/share/doc/washi/LICENSE-MIT

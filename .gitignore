@@ -1,0 +1,33 @@
+# Build outputs
+build/
+CMakeUserPresets.json
+compile_commands.json
+*.o
+*.a
+*.so
+
+# Snap and package staging
+/.craft
+overlay/
+parts/
+prime/
+stage/
+*.snap
+snapcraft-*.txt
+
+# Local databases and scratch files
+*.db
+*.db-wal
+*.db-shm
+*.log
+.notes/
+*.local.md
+docs/
+
+# Python cache (repo scripts and tests/repo)
+__pycache__/
+*.py[cod]
+
+# Local editor / environment directories
+.venv/
+.vscode/

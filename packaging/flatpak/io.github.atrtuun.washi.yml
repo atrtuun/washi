@@ -1,0 +1,42 @@
+# Flatpak manifest for Washi.
+#
+# Build locally from the repository root:
+#   flatpak-builder --user --install --force-clean \
+#       --install-deps-from=flathub build/flatpak packaging/flatpak/io.github.atrtuun.washi.yml
+#
+# org.kde.Platform//6.11 supplies Qt 6.11, so only the C++ binary and assets
+# are built and installed via CMake/Ninja.
+app-id: io.github.atrtuun.washi
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: washi
+finish-args:
+  - --share=ipc
+  # Washi forces xcb, so on Wayland sessions it runs through XWayland. Apps
+  # without native Wayland support must request the X11 socket directly;
+  # fallback-x11 would deny X11 whenever a Wayland socket is available, and
+  # Flathub's flatpak-builder-lint forbids combining x11 with the wayland
+  # socket. Instead, src/xcursor.cpp detects cold XWayland via X11 connect
+  # timing and reads GNOME cursor settings via the XDG Settings portal.
+  - --socket=x11
+  - --device=dri
+  # System tray (StatusNotifierItem) and desktop notifications.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  # The app writes ~/.config/autostart/washi.desktop directly. Only the
+  # autostart directory is exposed; :create lets Flatpak create it on first use.
+  - --filesystem=xdg-config/autostart:create
+modules:
+  - name: washi
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - -DBUILD_TESTING=OFF
+      - -DWASHI_BUILD_DEV_TOOLS=OFF
+      - -DWASHI_LICENSE_INSTALL_DIR=licenses/io.github.atrtuun.washi
+    sources:
+      # Local build only. A Flathub submission uses a git source pinned to the
+      # release tag instead; see packaging/README.md.
+      - type: dir
+        path: ../..

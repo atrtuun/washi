@@ -1,0 +1,10 @@
+#pragma once
+
+#define WASHI_VERSION_STR "@PROJECT_VERSION@"
+#define WASHI_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define WASHI_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define WASHI_VERSION_PATCH @PROJECT_VERSION_PATCH@
+
+namespace washi {
+inline constexpr const char *kVersion = "@PROJECT_VERSION@";
+}  // namespace washi

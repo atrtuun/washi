@@ -1,0 +1,57 @@
+<RCC>
+  <qresource prefix="/washi/assets">
+    <file alias="app_icon.png">../assets/app_icon.png</file>
+    <file alias="tray_icon.png">../assets/tray_icon.png</file>
+    <file alias="note-decorator-1.png">../assets/note-decorator-1.png</file>
+    <file alias="note-decorator-2.png">../assets/note-decorator-2.png</file>
+    <file alias="note-decorator-3.png">../assets/note-decorator-3.png</file>
+  </qresource>
+  <qresource prefix="/washi/assets/icons">
+    <file alias="alert-triangle.svg">../assets/icons/alert-triangle.svg</file>
+    <file alias="align-left.svg">../assets/icons/align-left.svg</file>
+    <file alias="anchor.svg">../assets/icons/anchor.svg</file>
+    <file alias="arrow-back-up.svg">../assets/icons/arrow-back-up.svg</file>
+    <file alias="arrow-forward-up.svg">../assets/icons/arrow-forward-up.svg</file>
+    <file alias="bold.svg">../assets/icons/bold.svg</file>
+    <file alias="check.svg">../assets/icons/check.svg</file>
+    <file alias="chevron-down.svg">../assets/icons/chevron-down.svg</file>
+    <file alias="chevron-right.svg">../assets/icons/chevron-right.svg</file>
+    <file alias="chevron-up.svg">../assets/icons/chevron-up.svg</file>
+    <file alias="clipboard-text.svg">../assets/icons/clipboard-text.svg</file>
+    <file alias="clipboard.svg">../assets/icons/clipboard.svg</file>
+    <file alias="copy.svg">../assets/icons/copy.svg</file>
+    <file alias="device-desktop.svg">../assets/icons/device-desktop.svg</file>
+    <file alias="dots.svg">../assets/icons/dots.svg</file>
+    <file alias="external-link.svg">../assets/icons/external-link.svg</file>
+    <file alias="eye-off.svg">../assets/icons/eye-off.svg</file>
+    <file alias="flip-horizontal.svg">../assets/icons/flip-horizontal.svg</file>
+    <file alias="flip-vertical.svg">../assets/icons/flip-vertical.svg</file>
+    <file alias="info-circle.svg">../assets/icons/info-circle.svg</file>
+    <file alias="italic.svg">../assets/icons/italic.svg</file>
+    <file alias="keyboard.svg">../assets/icons/keyboard.svg</file>
+    <file alias="list-check.svg">../assets/icons/list-check.svg</file>
+    <file alias="list-numbers.svg">../assets/icons/list-numbers.svg</file>
+    <file alias="list.svg">../assets/icons/list.svg</file>
+    <file alias="maximize.svg">../assets/icons/maximize.svg</file>
+    <file alias="minimize.svg">../assets/icons/minimize.svg</file>
+    <file alias="minus.svg">../assets/icons/minus.svg</file>
+    <file alias="note.svg">../assets/icons/note.svg</file>
+    <file alias="opacity.svg">../assets/icons/opacity.svg</file>
+    <file alias="photo-off.svg">../assets/icons/photo-off.svg</file>
+    <file alias="photo-plus.svg">../assets/icons/photo-plus.svg</file>
+    <file alias="photo.svg">../assets/icons/photo.svg</file>
+    <file alias="pin.svg">../assets/icons/pin.svg</file>
+    <file alias="plus.svg">../assets/icons/plus.svg</file>
+    <file alias="resize.svg">../assets/icons/resize.svg</file>
+    <file alias="rocket.svg">../assets/icons/rocket.svg</file>
+    <file alias="scissors.svg">../assets/icons/scissors.svg</file>
+    <file alias="search.svg">../assets/icons/search.svg</file>
+    <file alias="select-all.svg">../assets/icons/select-all.svg</file>
+    <file alias="settings.svg">../assets/icons/settings.svg</file>
+    <file alias="strikethrough.svg">../assets/icons/strikethrough.svg</file>
+    <file alias="text-size.svg">../assets/icons/text-size.svg</file>
+    <file alias="trash.svg">../assets/icons/trash.svg</file>
+    <file alias="underline.svg">../assets/icons/underline.svg</file>
+    <file alias="x.svg">../assets/icons/x.svg</file>
+  </qresource>
+</RCC>

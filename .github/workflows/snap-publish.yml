@@ -1,0 +1,58 @@
+name: Publish Snap to Store
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Snap Store channel to publish to
+        required: true
+        type: choice
+        default: edge
+        options:
+          - edge
+          - beta
+          - candidate
+          - stable
+
+concurrency:
+  group: snap-publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  build-and-publish:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository code
+        uses: actions/checkout@v4
+
+      - name: Build the Snap package
+        id: build
+        uses: snapcore/action-build@v1
+        with:
+          snapcraft-channel: 9.x/stable
+
+      - name: Determine release channel
+        id: channel
+        env:
+          INPUT_CHANNEL: ${{ inputs.channel }}
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "channel=stable" >> "$GITHUB_OUTPUT"
+          else
+            echo "channel=${INPUT_CHANNEL:-edge}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish the Snap to the Store
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ steps.channel.outputs.channel }}
