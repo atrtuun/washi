@@ -44,7 +44,7 @@ jobs:
         run: make deb
 
       - name: Upload the Debian package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: deb-package
           path: build/deb/*.deb
@@ -93,7 +93,7 @@ jobs:
           cp build/rpm/RPMS/*/*.rpm dist/
 
       - name: Upload the RPM package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rpm-package
           path: dist/*.rpm
@@ -116,7 +116,7 @@ jobs:
           snapcraft-channel: 9.x/stable
 
       - name: Upload the Snap package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: snap-package
           path: ${{ steps.build.outputs.snap }}
