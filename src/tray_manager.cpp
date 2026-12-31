@@ -413,7 +413,7 @@ void TrayManager::buildMenu(bool syncSubmenu) {
     auto *notesListAction = new QAction(
         utils::createTrayMenuIcon(
             QStringLiteral("align-left"),
-            QStringLiteral("view-list-symbolic"),
+            QStringLiteral("format-justify-left-symbolic"),
             iconColor,
             kIconPx),
         QStringLiteral("Notes List"),
@@ -486,7 +486,7 @@ void TrayManager::buildMenu(bool syncSubmenu) {
     auto *quitAction = new QAction(
         utils::createTrayMenuIcon(
             QStringLiteral("x"),
-            QStringLiteral("application-exit-symbolic"),
+            QStringLiteral("window-close-symbolic"),
             iconColor,
             kIconPx),
         QStringLiteral("Quit"),

@@ -509,13 +509,13 @@ private slots:
         QVERIFY(tray.trayMenu() != nullptr);
         const QStringList expectedThemeNames = {
             QStringLiteral("list-add-symbolic"),
-            QStringLiteral("view-list-symbolic"),
+            QStringLiteral("format-justify-left-symbolic"),
             QStringLiteral("view-fullscreen-symbolic"),
             QStringLiteral("document-edit-symbolic"),
             QStringLiteral("preferences-system-symbolic"),
             QStringLiteral("input-keyboard-symbolic"),
             QStringLiteral("help-about-symbolic"),
-            QStringLiteral("application-exit-symbolic"),
+            QStringLiteral("window-close-symbolic"),
         };
         QStringList actualThemeNames;
         for (QAction *act : tray.trayMenu()->actions()) {
