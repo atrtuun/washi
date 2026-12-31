@@ -322,6 +322,185 @@ class PackagingMetadataTest(unittest.TestCase):
             )
             self.assertTrue(url.endswith(f"/screenshots/screenshot-{index}.png"))
 
+    def test_cmake_install_rules_match_rpm_files_and_ci_stage_audit(self):
+        """Every CMake install() destination must stay synced with RPM %files and CI."""
+        cmake = _read("CMakeLists.txt")
+        installed: set[str] = set()
+        for block in re.findall(r"install\(([^)]*)\)", cmake, flags=re.DOTALL):
+            if "${WASHI_LICENSE_INSTALL_DIR}" in block:
+                continue
+            target_match = re.search(
+                r'TARGETS\s+(\S+).*?RUNTIME\s+DESTINATION\s+"\$\{CMAKE_INSTALL_BINDIR\}(?:/([^"]+))?"',
+                block,
+                flags=re.DOTALL,
+            )
+            if target_match:
+                target_name = target_match.group(1)
+                subdir = target_match.group(2)
+                rel = f"bin/{subdir}/{target_name}" if subdir else f"bin/{target_name}"
+                installed.add(rel)
+                continue
+            files_match = re.search(
+                r'FILES\s+(.*?)\s+DESTINATION\s+"\$\{CMAKE_INSTALL_DATADIR\}/([^"]+)"(?:\s+RENAME\s+"([^"]+)")?',
+                block,
+                flags=re.DOTALL,
+            )
+            if files_match:
+                file_args = re.findall(r'"([^"]+)"', files_match.group(1))
+                dest_subdir = files_match.group(2).strip("/")
+                rename = files_match.group(3)
+                self.assertTrue(file_args, f"No files parsed in install() block: {block!r}")
+                if rename:
+                    self.assertEqual(len(file_args), 1, f"RENAME expects 1 file: {block!r}")
+                    installed.add(f"share/{dest_subdir}/{rename}")
+                else:
+                    for file_arg in file_args:
+                        installed.add(f"share/{dest_subdir}/{Path(file_arg).name}")
+                continue
+            self.fail(
+                "Unrecognized CMake install() block; update RPM %files, CI stage checks, "
+                f"and test_cmake_install_rules_match_rpm_files_and_ci_stage_audit:\n{block}"
+            )
+
+        self.assertIn("bin/washi", installed)
+
+        rpm_spec = _read("packaging/rpm/washi.spec")
+        rpm_files_section = re.search(r"%files\s*(.*?)\s*%changelog", rpm_spec, flags=re.DOTALL)
+        self.assertIsNotNone(rpm_files_section)
+        assert rpm_files_section is not None
+
+        rpm_entries: list[str] = []
+        for raw_line in rpm_files_section.group(1).splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or line.startswith("%license") or line.startswith("%doc"):
+                continue
+            expanded = (
+                line.replace("%{_bindir}", "bin")
+                .replace("%{_datadir}", "share")
+            )
+            rpm_entries.append(expanded)
+
+        missing_in_rpm = sorted(
+            path
+            for path in installed
+            if path not in rpm_entries
+            and not any(entry.endswith("/") and path.startswith(entry) for entry in rpm_entries)
+        )
+        self.assertFalse(
+            missing_in_rpm,
+            f"Installed CMake files missing from packaging/rpm/washi.spec %files: {missing_in_rpm}",
+        )
+
+        stale_in_rpm = sorted(
+            entry
+            for entry in rpm_entries
+            if entry not in installed
+            and not (entry.endswith("/") and any(path.startswith(entry) for path in installed))
+        )
+        self.assertFalse(
+            stale_in_rpm,
+            f"Stale entries in packaging/rpm/washi.spec %files not installed by CMake: {stale_in_rpm}",
+        )
+
+        ci_stage_checks = set(
+            re.findall(r"test -[xf] /tmp/washi-stage/([^\s]+)", _read(".github/workflows/ci.yml"))
+        )
+        self.assertEqual(
+            ci_stage_checks,
+            installed,
+            "CMakeLists.txt install() rules and .github/workflows/ci.yml staged install checks diverged",
+        )
+
+    def test_cmake_production_dependencies_stay_aligned_with_all_packages(self):
+        """Production CMake dependencies must stay synchronized across all packages and CI."""
+        prod_lines: list[str] = []
+        testing_depth = 0
+        for line in _read("CMakeLists.txt").splitlines():
+            stripped = line.strip()
+            if testing_depth == 0:
+                if re.match(r"if\s*\(\s*BUILD_TESTING\s*\)", stripped):
+                    testing_depth = 1
+                    continue
+                prod_lines.append(line)
+            else:
+                if re.match(r"if\s*\(", stripped):
+                    testing_depth += 1
+                elif re.match(r"endif\s*\(", stripped):
+                    testing_depth -= 1
+
+        prod_cmake = "\n".join(prod_lines)
+        found_deps: set[str] = set()
+        for comps in re.findall(
+            r"find_package\(\s*Qt6[^)]*REQUIRED\s+COMPONENTS\s+([^)]+)\)",
+            prod_cmake,
+            flags=re.DOTALL,
+        ):
+            for comp in comps.split():
+                found_deps.add(f"Qt6::{comp}")
+        for pkg in re.findall(r"find_package\(\s*([A-Za-z0-9_]+)\s+REQUIRED\s*\)", prod_cmake):
+            if pkg not in {"Qt6", "PkgConfig"}:
+                found_deps.add(pkg)
+        for mods in re.findall(
+            r"pkg_check_modules\(\s*\S+\s+REQUIRED\s+IMPORTED_TARGET\s+([^)]+)\)",
+            prod_cmake,
+            flags=re.DOTALL,
+        ):
+            for mod in mods.split():
+                found_deps.add(f"pkgconfig({mod})")
+
+        expected_deps = {
+            "Qt6::Core",
+            "Qt6::Gui",
+            "Qt6::Widgets",
+            "Qt6::Svg",
+            "Qt6::DBus",
+            "SQLite3",
+            "pkgconfig(xcb)",
+            "pkgconfig(xcb-shape)",
+        }
+        self.assertEqual(
+            found_deps,
+            expected_deps,
+            "Production dependencies in CMakeLists.txt changed; update all five packaging manifests "
+            "(packaging/debian/control, packaging/rpm/washi.spec, packaging/aur/PKGBUILD, "
+            "snap/snapcraft.yaml, packaging/flatpak/io.github.atrtuun.washi.yml), "
+            ".github/actions/install-qt-toolchain/action.yml, .github/workflows/{ci,package}.yml, "
+            "and this dependency lockstep test together.",
+        )
+
+        required_tokens_by_file = {
+            "packaging/debian/control": (
+                "qt6-base-dev", "qt6-svg-dev", "libsqlite3-dev", "libxcb1-dev", "libxcb-shape0-dev",
+            ),
+            "packaging/rpm/washi.spec": (
+                "qt6-qtbase-devel", "qt6-qtsvg-devel", "pkgconfig(sqlite3)",
+                "pkgconfig(xcb)", "pkgconfig(xcb-shape)",
+            ),
+            "packaging/aur/PKGBUILD": ("'qt6-base'", "'qt6-svg'", "'sqlite'", "'libxcb'"),
+            "snap/snapcraft.yaml": (
+                "qt6-base-dev", "qt6-svg-dev", "libsqlite3-dev", "libxcb1-dev", "libxcb-shape0-dev",
+                "libqt6core6t64", "libqt6gui6t64", "libqt6widgets6t64", "libqt6dbus6t64",
+                "libqt6svg6", "libsqlite3-0", "libxcb1", "libxcb-shape0",
+            ),
+            "packaging/flatpak/io.github.atrtuun.washi.yml": (
+                "runtime: org.kde.Platform", "runtime-version: '6.11'",
+            ),
+            ".github/actions/install-qt-toolchain/action.yml": (
+                "qt6-base-dev", "qt6-svg-dev", "libsqlite3-dev", "libxcb1-dev", "libxcb-shape0-dev",
+            ),
+            ".github/workflows/ci.yml": (
+                "qt6-qtbase-devel", "qt6-qtsvg-devel", "sqlite-devel", "libxcb-devel",
+            ),
+            ".github/workflows/package.yml": (
+                "qt6-base-dev", "qt6-svg-dev", "libsqlite3-dev", "libxcb1-dev", "libxcb-shape0-dev",
+                "qt6-qtbase-devel", "qt6-qtsvg-devel", "sqlite-devel", "libxcb-devel",
+            ),
+        }
+        for rel_path, tokens in required_tokens_by_file.items():
+            text = _read(rel_path)
+            for token in tokens:
+                self.assertIn(token, text, f"{rel_path} missing expected dependency token {token!r}")
+
 
 if __name__ == "__main__":
     unittest.main()
