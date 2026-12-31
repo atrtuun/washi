@@ -1,5 +1,8 @@
 #include <QAction>
 #include <QApplication>
+#include <QDBusMetaType>
+#include <QDir>
+#include <QFile>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -132,11 +135,69 @@ private slots:
         QObject host;
         washi::sni::StatusNotifierItemActivationSuppressor adaptor(&host, nullptr);
         QCOMPARE(adaptor.itemIsMenu(), true);
-        QCOMPARE(adaptor.iconName(), QStringLiteral("tray_icon"));
+        QCOMPARE(adaptor.iconName(), QStringLiteral("io.github.atrtuun.washi-symbolic"));
+        QCOMPARE(
+            QDBusMetaType::typeToSignature(QMetaType::fromType<washi::sni::SniPixmapList>()),
+            QByteArray("a(iiay)"));
+
+        const washi::sni::SniPixmapList pixmaps = adaptor.iconPixmap();
+        QCOMPARE(pixmaps.size(), 3);
+        const int expectedSizes[3] = {22, 32, 48};
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(pixmaps.at(i).width, expectedSizes[i]);
+            QCOMPARE(pixmaps.at(i).height, expectedSizes[i]);
+            QCOMPARE(
+                pixmaps.at(i).data.size(),
+                pixmaps.at(i).width * pixmaps.at(i).height * 4);
+        }
+
+        // Verify big-endian ARGB32 [A, R, G, B] contains colorful pixels from app_icon.png
+        bool hasColorfulArgb = false;
+        const QByteArray &firstBytes = pixmaps.first().data;
+        for (qsizetype off = 0; off + 3 < firstBytes.size(); off += 4) {
+            const auto a = static_cast<unsigned char>(firstBytes.at(off));
+            const auto r = static_cast<unsigned char>(firstBytes.at(off + 1));
+            const auto b = static_cast<unsigned char>(firstBytes.at(off + 3));
+            if (a > 200 && std::abs(static_cast<int>(r) - static_cast<int>(b)) > 60) {
+                hasColorfulArgb = true;
+                break;
+            }
+        }
+        QVERIFY(hasColorfulArgb);
+
+        // IconThemePath returns empty for Flatpak or when host hicolor already provides the SVG,
+        // and returns the bundled assets directory otherwise.
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString fakePrefix = QDir(tmp.path()).filePath(QStringLiteral("prefix"));
+        const QString binDir = QDir(fakePrefix).filePath(QStringLiteral("bin"));
+        const QString bundledAssets = QDir(fakePrefix).filePath(QStringLiteral("share/washi/assets"));
+        const QString emptyXdg = QDir(tmp.path()).filePath(QStringLiteral("empty_xdg"));
+        const QString populatedXdg = QDir(tmp.path()).filePath(QStringLiteral("host_xdg"));
+        const QString hostApps =
+            QDir(populatedXdg).filePath(QStringLiteral("icons/hicolor/scalable/apps"));
+        QVERIFY(QDir().mkpath(binDir));
+        QVERIFY(QDir().mkpath(bundledAssets));
+        QVERIFY(QDir().mkpath(emptyXdg));
+        QVERIFY(QDir().mkpath(hostApps));
+        QVERIFY(QFile::copy(
+            QStringLiteral(":/washi/assets/io.github.atrtuun.washi-symbolic.svg"),
+            QDir(bundledAssets).filePath(QStringLiteral("io.github.atrtuun.washi-symbolic.svg"))));
+        QVERIFY(QFile::copy(
+            QStringLiteral(":/washi/assets/io.github.atrtuun.washi-symbolic.svg"),
+            QDir(hostApps).filePath(QStringLiteral("io.github.atrtuun.washi-symbolic.svg"))));
+
+        QCOMPARE(washi::sni::resolveIconThemePath(binDir, true, {emptyXdg}), QString());
+        QCOMPARE(washi::sni::resolveIconThemePath(binDir, false, {populatedXdg}), QString());
+        QCOMPARE(
+            washi::sni::resolveIconThemePath(binDir, false, {emptyXdg}),
+            QDir::cleanPath(bundledAssets));
+
         const QMetaObject *mo = adaptor.metaObject();
         QCOMPARE(mo->indexOfMethod("Activate(int,int)"), -1);
         QCOMPARE(mo->indexOfMethod("ProvideXdgActivationToken(QString)"), -1);
         QVERIFY(mo->indexOfSlot("ContextMenu(int,int)") >= 0);
+        QVERIFY(mo->indexOfProperty("IconPixmap") >= 0);
     }
 };
 

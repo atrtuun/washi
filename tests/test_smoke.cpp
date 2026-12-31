@@ -1,6 +1,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QSvgRenderer>
 #include <QtTest>
 
 #include "qt_compat.h"
@@ -27,6 +28,12 @@ private slots:
             QImage img(path);
             QVERIFY2(!img.isNull(), qPrintable(path));
         }
+
+        const QString symbolicPath =
+            QStringLiteral(":/washi/assets/io.github.atrtuun.washi-symbolic.svg");
+        QVERIFY2(QFile::exists(symbolicPath), qPrintable(symbolicPath));
+        QSvgRenderer symbolicSvg(symbolicPath);
+        QVERIFY(symbolicSvg.isValid());
 
         const QDir iconsDir(QStringLiteral(":/washi/assets/icons"));
         const QStringList icons = iconsDir.entryList({QStringLiteral("*.svg")}, QDir::Files);

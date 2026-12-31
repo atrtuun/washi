@@ -165,10 +165,12 @@ from `CMakeLists.txt` (`-DWASHI_BUILD_DEV_TOOLS=OFF`):
 | Path | Contents |
 | --- | --- |
 | `/usr/bin/washi` | Compiled C++20/Qt6 `washi` executable (with `.qrc` assets embedded) |
-| `/usr/share/washi/assets/tray_icon.png` | Monochrome tray icon for SNI `IconThemePath` |
+| `/usr/share/washi/assets/tray_icon.png` | Legacy monochrome tray asset fallback |
+| `/usr/share/washi/assets/io.github.atrtuun.washi-symbolic.svg` | Bundled symbolic tray SVG + `hicolor/` theme fallback for SNI `IconThemePath` |
 | `/usr/share/applications/io.github.atrtuun.washi.desktop` | Desktop entry |
 | `/usr/share/metainfo/io.github.atrtuun.washi.metainfo.xml` | AppStream data |
 | `/usr/share/icons/hicolor/512x512/apps/io.github.atrtuun.washi.png` | 512×512 app icon |
+| `/usr/share/icons/hicolor/scalable/apps/io.github.atrtuun.washi-symbolic.svg` | Monochrome symbolic tray icon (auto-recolored for light/dark panels) |
 
 Debian installs `/usr/share/doc/washi/copyright` (GPL-3.0-or-later + MIT) and
 `/usr/share/doc/washi/LICENSE-MIT`; RPM installs `LICENSE` and `LICENSE-MIT`

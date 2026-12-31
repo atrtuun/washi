@@ -1,12 +1,36 @@
 #pragma once
 
+#include <QByteArray>
 #include <QDBusAbstractAdaptor>
+#include <QDBusArgument>
 #include <QDBusObjectPath>
+#include <QList>
+#include <QMetaType>
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
+
+#include <optional>
 
 namespace washi::sni {
+
+struct SniPixmap {
+    int width = 0;
+    int height = 0;
+    QByteArray data;
+};
+using SniPixmapList = QList<SniPixmap>;
+
+QDBusArgument &operator<<(QDBusArgument &arg, const SniPixmap &pixmap);
+const QDBusArgument &operator>>(const QDBusArgument &arg, SniPixmap &pixmap);
+
+void registerSniMetaTypes();
+QString resolveIconThemePath(
+    const QString &appDir,
+    bool isFlatpak,
+    const QStringList &xdgDataDirs = {});
+SniPixmapList buildFallbackIconPixmaps();
 
 class StatusNotifierItemActivationSuppressor : public QDBusAbstractAdaptor {
     Q_OBJECT
@@ -19,6 +43,7 @@ class StatusNotifierItemActivationSuppressor : public QDBusAbstractAdaptor {
     Q_PROPERTY(int WindowId READ windowId)
     Q_PROPERTY(QString IconThemePath READ iconThemePath)
     Q_PROPERTY(QString IconName READ iconName)
+    Q_PROPERTY(washi::sni::SniPixmapList IconPixmap READ iconPixmap)
     Q_PROPERTY(QDBusObjectPath Menu READ menu)
     Q_PROPERTY(bool ItemIsMenu READ itemIsMenu)
     Q_PROPERTY(QString OverlayIconName READ overlayIconName)
@@ -36,6 +61,7 @@ public:
     int windowId() const;
     QString iconThemePath() const;
     QString iconName() const;
+    SniPixmapList iconPixmap() const;
     QDBusObjectPath menu() const;
     bool itemIsMenu() const;
     QString overlayIconName() const;
@@ -58,8 +84,12 @@ signals:
 
 private:
     QPointer<QObject> m_orig;
+    mutable std::optional<SniPixmapList> m_cachedFallbackPixmaps;
 };
 
 bool installSniActivationSuppressor();
 
 }  // namespace washi::sni
+
+Q_DECLARE_METATYPE(washi::sni::SniPixmap)
+Q_DECLARE_METATYPE(washi::sni::SniPixmapList)

@@ -94,9 +94,13 @@ jobs:
           cmake --install build/release --prefix /tmp/washi-stage
           test -x /tmp/washi-stage/bin/washi
           test -f /tmp/washi-stage/share/washi/assets/tray_icon.png
+          test -f /tmp/washi-stage/share/washi/assets/io.github.atrtuun.washi-symbolic.svg
+          test -f /tmp/washi-stage/share/washi/assets/hicolor/index.theme
+          test -f /tmp/washi-stage/share/washi/assets/hicolor/scalable/apps/io.github.atrtuun.washi-symbolic.svg
           test -f /tmp/washi-stage/share/applications/io.github.atrtuun.washi.desktop
           test -f /tmp/washi-stage/share/metainfo/io.github.atrtuun.washi.metainfo.xml
           test -f /tmp/washi-stage/share/icons/hicolor/512x512/apps/io.github.atrtuun.washi.png
+          test -f /tmp/washi-stage/share/icons/hicolor/scalable/apps/io.github.atrtuun.washi-symbolic.svg
           test ! -e /tmp/washi-stage/bin/washi-dev
           test ! -e /tmp/washi-stage/bin/washi_bench_10notes
           rm -rf /tmp/washi-stage

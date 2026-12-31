@@ -46,6 +46,7 @@ with or without a system tray.
 %{_datadir}/applications/io.github.atrtuun.washi.desktop
 %{_datadir}/metainfo/io.github.atrtuun.washi.metainfo.xml
 %{_datadir}/icons/hicolor/512x512/apps/io.github.atrtuun.washi.png
+%{_datadir}/icons/hicolor/scalable/apps/io.github.atrtuun.washi-symbolic.svg
 
 %changelog
 * Wed Dec 30 2026 Aung Thura Tun <aungthura.htun.contact@gmail.com> - 1.0.0-1

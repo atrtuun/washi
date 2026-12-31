@@ -1,11 +1,14 @@
 #include "utils.h"
 
+#include "autostart.h"
 #include "qt_compat.h"
 
 #include <QColor>
 #include <QCoreApplication>
 #include <QDataStream>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
 #include <QIconEngine>
@@ -34,6 +37,7 @@ struct CacheStore {
     bool postRoutineRegistered = false;
     std::mutex mutex;
     QHash<QString, QIcon> assetFileIconCache;
+    QHash<QString, QIcon> trayIconCache;
     QHash<QString, QImage> scaledAssetImageCache;
     QHash<QString, QByteArray> svgSources;
     QHash<QString, QPixmap> svgPixmapCache;
@@ -51,6 +55,7 @@ void cleanupPixmapCaches() {
     auto &s = cacheStore();
     std::lock_guard<std::mutex> lock(s.mutex);
     s.assetFileIconCache.clear();
+    s.trayIconCache.clear();
     s.svgPixmapCache.clear();
     s.svgIconCache.clear();
     s.brandPixmapCache.clear();
@@ -365,14 +370,16 @@ public:
         bool filled,
         QString activeColor,
         QString hoverColor,
-        bool activeFilled)
+        bool activeFilled,
+        QString themeIconName = {})
         : m_name(std::move(name)),
           m_color(std::move(color)),
           m_defaultSize(std::max(1, defaultSize)),
           m_filled(filled),
           m_activeColor(std::move(activeColor)),
           m_hoverColor(std::move(hoverColor)),
-          m_activeFilled(activeFilled) {}
+          m_activeFilled(activeFilled),
+          m_themeIconName(std::move(themeIconName)) {}
 
     void paint(
         QPainter *painter,
@@ -414,6 +421,8 @@ public:
         Q_UNUSED(state);
         return {QSize(m_defaultSize, m_defaultSize)};
     }
+
+    QString iconName() override { return m_themeIconName; }
 
     bool isNull() override { return m_name.isEmpty(); }
 
@@ -470,6 +479,7 @@ private:
     QString m_activeColor;
     QString m_hoverColor;
     bool m_activeFilled = false;
+    QString m_themeIconName;
 };
 
 QIcon svgIcon(
@@ -479,18 +489,19 @@ QIcon svgIcon(
     const QString &activeColor = {},
     const QString &hoverColor = {},
     bool filled = false,
-    bool activeFilled = false) {
+    bool activeFilled = false,
+    const QString &themeIconName = {}) {
     const QString active = (!activeColor.isEmpty() && activeColor != color) ? activeColor : QString();
     const QString hover = (!hoverColor.isEmpty() && hoverColor != color && active.isEmpty())
                               ? hoverColor
                               : QString();
     const bool effActiveFilled = !active.isEmpty() && (activeFilled || filled);
-    const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
+    const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
                             .arg(name, color)
                             .arg(size)
                             .arg(filled ? 1 : 0)
                             .arg(effActiveFilled ? 1 : 0)
-                            .arg(active, hover);
+                            .arg(active, hover, themeIconName);
     auto &s = cacheStore();
     {
         std::lock_guard<std::mutex> lock(s.mutex);
@@ -500,7 +511,8 @@ QIcon svgIcon(
         }
     }
 
-    QIcon icon(new SvgIconEngine(name, color, size, filled, active, hover, effActiveFilled));
+    QIcon icon(new SvgIconEngine(
+        name, color, size, filled, active, hover, effActiveFilled, themeIconName));
 
     std::lock_guard<std::mutex> lock(s.mutex);
     ensureCleanupRegistered(s);
@@ -533,6 +545,106 @@ QImage scaledAssetImage(const QString &filename, int physPx) {
     return scaled;
 }
 
+// TrayIconEngine exposes the symbolic XDG iconName() for SNI panels that
+// recolor monochrome icons while rendering full-color app_icon.png pixmaps
+// as an automatic fallback for XEmbed trays and non-themed SNI hosts.
+class TrayIconEngine final : public QIconEngine {
+public:
+    explicit TrayIconEngine(QString themeIconName)
+        : m_themeIconName(std::move(themeIconName)) {}
+
+    void paint(
+        QPainter *painter,
+        const QRect &rect,
+        QIcon::Mode mode,
+        QIcon::State state) override {
+        Q_UNUSED(state);
+        if (!painter || rect.isEmpty()) {
+            return;
+        }
+        const double rawDpr =
+            painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        const double dprKey = normalizeIconDpr(rawDpr);
+        const int logicalPx = std::max(1, std::min(rect.width(), rect.height()));
+        const QPixmap pm = appIconPixmap(logicalPx, dprKey);
+        if (pm.isNull()) {
+            return;
+        }
+        const QSizeF dipSz = pm.deviceIndependentSize();
+        const QPointF topLeft(
+            std::round((rect.x() + (rect.width() - dipSz.width()) * 0.5) * dprKey) / dprKey,
+            std::round((rect.y() + (rect.height() - dipSz.height()) * 0.5) * dprKey) / dprKey);
+        painter->save();
+        painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+        if (mode == QIcon::Disabled) {
+            painter->setOpacity(0.40);
+        }
+        painter->drawPixmap(topLeft, pm);
+        painter->restore();
+    }
+
+    QSize actualSize(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        Q_UNUSED(mode);
+        Q_UNUSED(state);
+        return (size.isValid() && !size.isEmpty()) ? size : QSize(24, 24);
+    }
+
+    QList<QSize> availableSizes(QIcon::Mode mode, QIcon::State state) override {
+        Q_UNUSED(mode);
+        Q_UNUSED(state);
+        return {
+            QSize(16, 16),
+            QSize(22, 22),
+            QSize(24, 24),
+            QSize(32, 32),
+            QSize(48, 48),
+        };
+    }
+
+    QString iconName() override { return m_themeIconName; }
+
+    bool isNull() override {
+        return !QFile::exists(QStringLiteral(":/washi/assets/app_icon.png"));
+    }
+
+    QIconEngine *clone() const override { return new TrayIconEngine(*this); }
+
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    QPixmap scaledPixmap(
+        const QSize &size,
+        QIcon::Mode mode,
+        QIcon::State state,
+        qreal scale) override {
+        Q_UNUSED(state);
+        const double dprKey = normalizeIconDpr(scale);
+        const QSize req = (size.isValid() && !size.isEmpty()) ? size : QSize(24, 24);
+        const QSize physSz = compat::iconEnginePhysicalSize(req, dprKey);
+        const int physPx = std::max(1, std::min(physSz.width(), physSz.height()));
+        const QImage scaled = scaledAssetImage(QStringLiteral("app_icon.png"), physPx);
+        if (scaled.isNull()) {
+            return {};
+        }
+        QPixmap pm = QPixmap::fromImage(scaled);
+        if (mode == QIcon::Disabled) {
+            QPixmap faded(pm.size());
+            faded.fill(Qt::transparent);
+            QPainter p(&faded);
+            p.setOpacity(0.40);
+            p.drawPixmap(0, 0, pm);
+            p.end();
+            pm = faded;
+        }
+        pm.setDevicePixelRatio(dprKey);
+        return pm;
+    }
+
+private:
+    QString m_themeIconName;
+};
+
 QPixmap tintPixmap(const QPixmap &pixmap, const QString &color) {
     QPixmap tinted(pixmap.size());
     tinted.fill(Qt::transparent);
@@ -561,7 +673,65 @@ QRect screenBounds(const QScreen *screen) {
 
 }  // namespace
 
+bool hasInstalledSymbolicTrayIcon(const QStringList &xdgDataDirs) {
+    QStringList dirs = xdgDataDirs;
+    if (dirs.isEmpty()) {
+        QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
+        if (dataHome.isEmpty()) {
+            dataHome = QDir::homePath() + QStringLiteral("/.local/share");
+        }
+        if (!dataHome.isEmpty()) {
+            dirs.append(dataHome);
+        }
+        QString dataDirs = qEnvironmentVariable("XDG_DATA_DIRS");
+        if (dataDirs.isEmpty()) {
+            dataDirs = QStringLiteral("/usr/local/share:/usr/share");
+        }
+        dirs.append(dataDirs.split(QLatin1Char(':'), Qt::SkipEmptyParts));
+    }
+
+    const QString relPath = QStringLiteral("icons/hicolor/scalable/apps/%1.svg")
+                                .arg(QLatin1String(config::kTraySymbolicIconName));
+    for (const QString &dir : dirs) {
+        if (dir.isEmpty()) {
+            continue;
+        }
+        if (QFileInfo::exists(QDir(dir).filePath(relPath))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 QIcon createTrayIcon() {
+    QString themeName = QString::fromLatin1(config::kTraySymbolicIconName);
+    const QString platformTheme = qEnvironmentVariable("QT_QPA_PLATFORMTHEME");
+    if (platformTheme.contains(QLatin1String("kde"), Qt::CaseInsensitive) &&
+        !autostart::isFlatpakRuntime() &&
+        !hasInstalledSymbolicTrayIcon()) {
+        // Under KDE's platform theme without the symbolic SVG in host hicolor,
+        // clearing iconName() triggers KDEPlatformSystemTrayIcon's pixmap path
+        // so full-color app_icon.png renders instead of a missing icon.
+        themeName.clear();
+    }
+
+    auto &s = cacheStore();
+    {
+        std::lock_guard<std::mutex> lock(s.mutex);
+        auto it = s.trayIconCache.constFind(themeName);
+        if (it != s.trayIconCache.constEnd()) {
+            return it.value();
+        }
+    }
+
+    if (QFile::exists(QStringLiteral(":/washi/assets/app_icon.png"))) {
+        QIcon icon(new TrayIconEngine(themeName));
+        std::lock_guard<std::mutex> lock(s.mutex);
+        ensureCleanupRegistered(s);
+        s.trayIconCache.insert(themeName, icon);
+        return icon;
+    }
+
     QIcon fast = cachedAssetFileIcon(QStringLiteral("tray_icon.png"));
     if (!fast.isNull()) {
         return fast;
@@ -579,6 +749,14 @@ QIcon createAppIcon() {
     QPixmap pm(32, 32);
     pm.fill(QColor(getTheme(QString::fromLatin1(config::kDefaultTheme)).bg));
     return QIcon(pm);
+}
+
+QIcon createTrayMenuIcon(
+    const QString &tablerName,
+    const QString &themeIconName,
+    const QString &color,
+    int size) {
+    return svgIcon(tablerName, color, size, {}, {}, false, false, themeIconName);
 }
 
 QPixmap svgPixmap(

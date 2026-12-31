@@ -402,23 +402,42 @@ void TrayManager::buildMenu(bool syncSubmenu) {
     const QString iconColor = QLatin1String(theme::kMenuTextColor);
     constexpr int kIconPx = theme::kMenuIconPx;
 
-    auto *newNoteAction =
-        new QAction(utils::createPlusIcon(iconColor, kIconPx), QStringLiteral("New Note"), m_menu);
+    auto *newNoteAction = new QAction(
+        utils::createTrayMenuIcon(
+            QStringLiteral("plus"), QStringLiteral("list-add-symbolic"), iconColor, kIconPx),
+        QStringLiteral("New Note"),
+        m_menu);
     connect(newNoteAction, &QAction::triggered, this, [this]() { createNewNote(); });
     m_menu->addAction(newNoteAction);
 
     auto *notesListAction = new QAction(
-        utils::createNotesListIcon(iconColor, kIconPx), QStringLiteral("Notes List"), m_menu);
+        utils::createTrayMenuIcon(
+            QStringLiteral("align-left"),
+            QStringLiteral("view-list-symbolic"),
+            iconColor,
+            kIconPx),
+        QStringLiteral("Notes List"),
+        m_menu);
     connect(notesListAction, &QAction::triggered, this, &TrayManager::showNotesList);
     m_menu->addAction(notesListAction);
 
     auto *showAllAction = new QAction(
-        utils::createExpandIcon(iconColor, kIconPx), QStringLiteral("Show All Notes"), m_menu);
+        utils::createTrayMenuIcon(
+            QStringLiteral("maximize"),
+            QStringLiteral("view-fullscreen-symbolic"),
+            iconColor,
+            kIconPx),
+        QStringLiteral("Show All Notes"),
+        m_menu);
     connect(showAllAction, &QAction::triggered, this, &TrayManager::showAllNotes);
     m_menu->addAction(showAllAction);
 
     m_showNoteMenu = m_menu->addWashiMenu(
-        utils::createControlIcon(QStringLiteral("note"), iconColor, kIconPx),
+        utils::createTrayMenuIcon(
+            QStringLiteral("note"),
+            QStringLiteral("document-edit-symbolic"),
+            iconColor,
+            kIconPx),
         QStringLiteral("Show Note"));
     connect(m_showNoteMenu, &QMenu::aboutToShow, this, &TrayManager::syncShowNoteSubmenu);
     connect(m_showNoteMenu, &QMenu::triggered, this, [this](QAction *) { dismissBusyCursor(); });
@@ -429,20 +448,34 @@ void TrayManager::buildMenu(bool syncSubmenu) {
 
     m_menu->addSeparator();
 
-    auto *settingsAction =
-        new QAction(utils::createGearIcon(iconColor, kIconPx), QStringLiteral("Settings"), m_menu);
+    auto *settingsAction = new QAction(
+        utils::createTrayMenuIcon(
+            QStringLiteral("settings"),
+            QStringLiteral("preferences-system-symbolic"),
+            iconColor,
+            kIconPx),
+        QStringLiteral("Settings"),
+        m_menu);
     connect(settingsAction, &QAction::triggered, this, &TrayManager::showSettings);
     m_menu->addAction(settingsAction);
 
     auto *shortcutsAction = new QAction(
-        utils::createControlIcon(QStringLiteral("keyboard"), iconColor, kIconPx),
+        utils::createTrayMenuIcon(
+            QStringLiteral("keyboard"),
+            QStringLiteral("input-keyboard-symbolic"),
+            iconColor,
+            kIconPx),
         QStringLiteral("Keyboard Shortcuts"),
         m_menu);
     connect(shortcutsAction, &QAction::triggered, this, &TrayManager::showShortcuts);
     m_menu->addAction(shortcutsAction);
 
     auto *aboutAction = new QAction(
-        utils::createControlIcon(QStringLiteral("info-circle"), iconColor, kIconPx),
+        utils::createTrayMenuIcon(
+            QStringLiteral("info-circle"),
+            QStringLiteral("help-about-symbolic"),
+            iconColor,
+            kIconPx),
         QStringLiteral("About Washi"),
         m_menu);
     connect(aboutAction, &QAction::triggered, this, &TrayManager::showAbout);
@@ -450,8 +483,14 @@ void TrayManager::buildMenu(bool syncSubmenu) {
 
     m_menu->addSeparator();
 
-    auto *quitAction =
-        new QAction(utils::createCloseIcon(iconColor, kIconPx), QStringLiteral("Quit"), m_menu);
+    auto *quitAction = new QAction(
+        utils::createTrayMenuIcon(
+            QStringLiteral("x"),
+            QStringLiteral("application-exit-symbolic"),
+            iconColor,
+            kIconPx),
+        QStringLiteral("Quit"),
+        m_menu);
     connect(quitAction, &QAction::triggered, this, &TrayManager::quitApp);
     m_menu->addAction(quitAction);
 }
@@ -553,8 +592,9 @@ void TrayManager::syncShowNoteSubmenu() {
     }
 
     m_showNoteMenu->clear();
-    const QIcon noteIcon = utils::createControlIcon(
+    const QIcon noteIcon = utils::createTrayMenuIcon(
         QStringLiteral("note"),
+        QStringLiteral("document-edit-symbolic"),
         QLatin1String(theme::kMenuTextColor),
         theme::kMenuIconPx);
 

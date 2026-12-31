@@ -42,6 +42,7 @@ inline constexpr const char *kAppName = "washi";
 inline constexpr const char *kOrgName = "washi";
 inline constexpr const char *kDisplayName = "Washi";
 inline constexpr const char *kDesktopFileName = "io.github.atrtuun.washi";
+inline constexpr const char *kTraySymbolicIconName = "io.github.atrtuun.washi-symbolic";
 inline constexpr const char *kDefaultTheme = "yellow";
 
 inline constexpr int kTitleBarHeight = 38;

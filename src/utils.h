@@ -10,6 +10,7 @@
 #include <QScreen>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <optional>
@@ -18,6 +19,12 @@ namespace washi::utils {
 
 QIcon createTrayIcon();
 QIcon createAppIcon();
+QIcon createTrayMenuIcon(
+    const QString &tablerName,
+    const QString &themeIconName,
+    const QString &color,
+    int size = 18);
+bool hasInstalledSymbolicTrayIcon(const QStringList &xdgDataDirs = {});
 
 QPixmap svgPixmap(
     const QString &name,

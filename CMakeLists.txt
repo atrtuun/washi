@@ -30,6 +30,20 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h"
     @ONLY
 )
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/hicolor-index.theme"
+"[Icon Theme]
+Name=Hicolor
+Comment=Fallback icon theme
+Hidden=true
+Directories=scalable/apps
+
+[scalable/apps]
+Size=24
+MinSize=16
+MaxSize=512
+Context=Applications
+Type=Scalable
+")
 
 add_library(washi_resources_obj OBJECT
     resources/washi.qrc
@@ -234,8 +248,19 @@ install(
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
 install(
-    FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/tray_icon.png"
+    FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/tray_icon.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/io.github.atrtuun.washi-symbolic.svg"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/washi/assets"
+)
+install(
+    FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/hicolor-index.theme"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/washi/assets/hicolor"
+    RENAME "index.theme"
+)
+install(
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/io.github.atrtuun.washi-symbolic.svg"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/washi/assets/hicolor/scalable/apps"
 )
 if(WASHI_INSTALL_DESKTOP_FILES)
     install(
@@ -250,6 +275,10 @@ if(WASHI_INSTALL_DESKTOP_FILES)
         FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/app_icon.png"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps"
         RENAME "io.github.atrtuun.washi.png"
+    )
+    install(
+        FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/io.github.atrtuun.washi-symbolic.svg"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
     )
 endif()
 if(WASHI_LICENSE_INSTALL_DIR)

@@ -174,6 +174,7 @@ class PackagingMetadataTest(unittest.TestCase):
         self.assertIn("qt6-qtsvg-devel", rpm_spec)
         self.assertIn("%cmake_install", rpm_spec)
         self.assertIn("%license LICENSE LICENSE-MIT", rpm_spec)
+        self.assertIn(f"%{{_datadir}}/icons/hicolor/scalable/apps/{APP_ID}-symbolic.svg", rpm_spec)
 
         pkgbuild = _read("packaging/aur/PKGBUILD")
         self.assertIn("arch=('x86_64' 'aarch64')", pkgbuild)
@@ -238,6 +239,21 @@ class PackagingMetadataTest(unittest.TestCase):
         for png in ("app_icon.png", "tray_icon.png", "note-decorator-1.png", "note-decorator-2.png", "note-decorator-3.png"):
             self.assertTrue((REPO_ROOT / "assets" / png).is_file(), png)
             self.assertIn(f"../assets/{png}</file>", qrc_text, png)
+
+        symbolic_svg = REPO_ROOT / "assets" / f"{APP_ID}-symbolic.svg"
+        self.assertTrue(symbolic_svg.is_file(), str(symbolic_svg))
+        self.assertIn(f"../assets/{APP_ID}-symbolic.svg</file>", qrc_text)
+        svg_text = symbolic_svg.read_text(encoding="utf-8")
+        ET.fromstring(svg_text)
+        self.assertIn('id="current-color-scheme"', svg_text)
+        self.assertIn("ColorScheme-Text", svg_text)
+        self.assertIn('fill="currentColor"', svg_text)
+        self.assertNotIn("stroke=", svg_text)
+
+        cmake = _read("CMakeLists.txt")
+        self.assertIn(f"assets/{APP_ID}-symbolic.svg", cmake)
+        self.assertIn("washi/assets/hicolor/scalable/apps", cmake)
+        self.assertIn("icons/hicolor/scalable/apps", cmake)
 
         for name in TABLER_ICONS:
             svg = icons / f"{name}.svg"

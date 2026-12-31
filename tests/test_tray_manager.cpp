@@ -487,6 +487,55 @@ private slots:
         QApplication::processEvents();
     }
 
+    void trayMenuActionsUseSymbolicThemeNamesWithTablerFallback() {
+        const auto s = washi::appSettings();
+        s->setValue(QStringLiteral("first_launch_completed"), true);
+        s->sync();
+
+        washi::TrayManagerOptions opts;
+        opts.startupAction = QStringLiteral("autostart");
+        opts.trayAvailableOverride = true;
+        opts.xcbAvailableOverride = true;
+        opts.defaultAutostartEnabled = false;
+
+        washi::TrayManager tray(*qApp, opts);
+        washi::CreateNoteOptions nopts;
+        nopts.title = QStringLiteral("Menu Test Note");
+        nopts.content = QStringLiteral("<p>Body</p>");
+        nopts.present = false;
+        tray.createNewNote(nopts);
+        tray.syncShowNoteSubmenu();
+
+        QVERIFY(tray.trayMenu() != nullptr);
+        const QStringList expectedThemeNames = {
+            QStringLiteral("list-add-symbolic"),
+            QStringLiteral("view-list-symbolic"),
+            QStringLiteral("view-fullscreen-symbolic"),
+            QStringLiteral("document-edit-symbolic"),
+            QStringLiteral("preferences-system-symbolic"),
+            QStringLiteral("input-keyboard-symbolic"),
+            QStringLiteral("help-about-symbolic"),
+            QStringLiteral("application-exit-symbolic"),
+        };
+        QStringList actualThemeNames;
+        for (QAction *act : tray.trayMenu()->actions()) {
+            if (!act || act->isSeparator()) {
+                continue;
+            }
+            const QIcon ic = act->icon();
+            QVERIFY2(!ic.isNull(), qPrintable(act->text()));
+            QVERIFY2(!ic.pixmap(QSize(18, 18), 1.0).isNull(), qPrintable(act->text()));
+            actualThemeNames.append(ic.name());
+        }
+        QCOMPARE(actualThemeNames, expectedThemeNames);
+
+        QVERIFY(tray.showNoteMenu() != nullptr);
+        QCOMPARE(tray.showNoteMenu()->actions().size(), 1);
+        const QIcon subIcon = tray.showNoteMenu()->actions().first()->icon();
+        QCOMPARE(subIcon.name(), QStringLiteral("document-edit-symbolic"));
+        QVERIFY(!subIcon.pixmap(QSize(18, 18), 1.0).isNull());
+    }
+
     void notesListWindowDeletesOnCloseAndReopensCleanly() {
         const auto s = washi::appSettings();
         s->setValue(QStringLiteral("first_launch_completed"), true);

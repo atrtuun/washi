@@ -53,6 +53,102 @@ private slots:
         QCOMPARE(lbl.font().weight(), QFont::DemiBold);
     }
 
+    void trayIconFallbackAndMenuSymbolicNames() {
+        const QByteArray savedPlatformTheme = qgetenv("QT_QPA_PLATFORMTHEME");
+        const QByteArray savedXdgDataHome = qgetenv("XDG_DATA_HOME");
+        const QByteArray savedXdgDataDirs = qgetenv("XDG_DATA_DIRS");
+
+        auto restoreEnv = [&]() {
+            if (savedPlatformTheme.isNull()) {
+                qunsetenv("QT_QPA_PLATFORMTHEME");
+            } else {
+                qputenv("QT_QPA_PLATFORMTHEME", savedPlatformTheme);
+            }
+            if (savedXdgDataHome.isNull()) {
+                qunsetenv("XDG_DATA_HOME");
+            } else {
+                qputenv("XDG_DATA_HOME", savedXdgDataHome);
+            }
+            if (savedXdgDataDirs.isNull()) {
+                qunsetenv("XDG_DATA_DIRS");
+            } else {
+                qputenv("XDG_DATA_DIRS", savedXdgDataDirs);
+            }
+            washi::utils::clearCachesForTest();
+        };
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString emptyData = QDir(tmp.path()).filePath(QStringLiteral("empty_xdg"));
+        QVERIFY(QDir().mkpath(emptyData));
+
+        qunsetenv("QT_QPA_PLATFORMTHEME");
+        qputenv("XDG_DATA_HOME", emptyData.toUtf8());
+        qputenv("XDG_DATA_DIRS", emptyData.toUtf8());
+        washi::utils::clearCachesForTest();
+
+        const QIcon tray = washi::utils::createTrayIcon();
+        QVERIFY(!tray.isNull());
+        QCOMPARE(tray.name(), QStringLiteral("io.github.atrtuun.washi-symbolic"));
+
+        const QPixmap pm1x = tray.pixmap(QSize(24, 24), 1.0);
+        const QPixmap pm2x = tray.pixmap(QSize(24, 24), 2.0);
+        QCOMPARE(pm1x.size(), QSize(24, 24));
+        QCOMPARE(pm1x.devicePixelRatio(), 1.0);
+        QCOMPARE(pm2x.size(), QSize(48, 48));
+        QCOMPARE(pm2x.devicePixelRatio(), 2.0);
+
+        const QImage pmImg = pm1x.toImage();
+        bool hasChroma = false;
+        for (int y = 0; y < pmImg.height() && !hasChroma; ++y) {
+            for (int x = 0; x < pmImg.width(); ++x) {
+                const QColor c = pmImg.pixelColor(x, y);
+                if (c.alpha() > 200 && std::abs(c.red() - c.blue()) > 60) {
+                    hasChroma = true;
+                    break;
+                }
+            }
+        }
+        QVERIFY2(hasChroma, "Tray fallback pixmap must render full-color app_icon.png");
+
+        // Under KDE platform theme without host hicolor symbolic SVG, iconName() clears
+        // so KDEPlatformSystemTrayIcon uses the full-color pixmap fallback.
+        qputenv("QT_QPA_PLATFORMTHEME", "kde");
+        washi::utils::clearCachesForTest();
+        QVERIFY(!washi::utils::hasInstalledSymbolicTrayIcon({emptyData}));
+        const QIcon kdeNoHicolorTray = washi::utils::createTrayIcon();
+        QVERIFY(!kdeNoHicolorTray.isNull());
+        QCOMPARE(kdeNoHicolorTray.name(), QString());
+        QVERIFY(!kdeNoHicolorTray.pixmap(QSize(22, 22), 1.0).isNull());
+
+        // When host hicolor has io.github.atrtuun.washi-symbolic.svg, KDE keeps iconName().
+        const QString populatedXdg = QDir(tmp.path()).filePath(QStringLiteral("xdg_with_icon"));
+        const QString appsDir =
+            QDir(populatedXdg).filePath(QStringLiteral("icons/hicolor/scalable/apps"));
+        QVERIFY(QDir().mkpath(appsDir));
+        QVERIFY(QFile::copy(
+            QStringLiteral(":/washi/assets/io.github.atrtuun.washi-symbolic.svg"),
+            QDir(appsDir).filePath(QStringLiteral("io.github.atrtuun.washi-symbolic.svg"))));
+        qputenv("XDG_DATA_DIRS", populatedXdg.toUtf8());
+        washi::utils::clearCachesForTest();
+        QVERIFY(washi::utils::hasInstalledSymbolicTrayIcon());
+        QCOMPARE(
+            washi::utils::createTrayIcon().name(),
+            QStringLiteral("io.github.atrtuun.washi-symbolic"));
+
+        // Tray menu icons carry standard Freedesktop -symbolic iconName() plus Tabler fallback,
+        // while in-app Tabler icons keep empty iconName().
+        const QIcon trayMenuAdd = washi::utils::createTrayMenuIcon(
+            QStringLiteral("plus"), QStringLiteral("list-add-symbolic"), QStringLiteral("#ffffff"), 18);
+        QCOMPARE(trayMenuAdd.name(), QStringLiteral("list-add-symbolic"));
+        const QPixmap addPm = trayMenuAdd.pixmap(QSize(18, 18), 1.0);
+        QCOMPARE(addPm.size(), QSize(18, 18));
+        QVERIFY(!addPm.isNull());
+        QCOMPARE(washi::utils::createPlusIcon(QStringLiteral("#ffffff"), 18).name(), QString());
+
+        restoreEnv();
+    }
+
     void iconsGeometryAndTitleHelpers() {
         QVERIFY(!washi::utils::createTrayIcon().isNull());
         QVERIFY(!washi::utils::createAppIcon().isNull());
