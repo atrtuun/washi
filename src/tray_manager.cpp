@@ -17,6 +17,11 @@
 #include "xwm.h"
 
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusServiceWatcher>
+#include <QDBusVariant>
 #include <QGuiApplication>
 #include <QIcon>
 
@@ -30,6 +35,39 @@ namespace {
 
 constexpr int kAnnouncementWidth = 460;
 constexpr int kAnnouncementHeight = 380;
+constexpr int kDbusTrayProbeTimeoutMs = 500;
+constexpr int kWatcherHostRetryIntervalMs = 250;
+constexpr int kWatcherHostRetryCount = 20;
+
+SystemTrayProbeState probeSystemTray(bool xcbAvailable) {
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected()) {
+        if (QDBusConnectionInterface *iface = bus.interface();
+            iface && iface->isServiceRegistered(QStringLiteral("org.kde.StatusNotifierWatcher"))) {
+            QDBusMessage call = QDBusMessage::createMethodCall(
+                QStringLiteral("org.kde.StatusNotifierWatcher"),
+                QStringLiteral("/StatusNotifierWatcher"),
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("Get"));
+            call << QStringLiteral("org.kde.StatusNotifierWatcher")
+                 << QStringLiteral("IsStatusNotifierHostRegistered");
+            const QDBusMessage reply = bus.call(call, QDBus::Block, kDbusTrayProbeTimeoutMs);
+            if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+                const QVariant arg = reply.arguments().first();
+                const bool hostRegistered = arg.canConvert<QDBusVariant>()
+                                              ? arg.value<QDBusVariant>().variant().toBool()
+                                              : arg.toBool();
+                if (hostRegistered) {
+                    return SystemTrayProbeState::SniReady;
+                }
+            }
+        }
+    }
+    if (xcbAvailable && xwm::hasX11SystemTray()) {
+        return SystemTrayProbeState::XEmbedReady;
+    }
+    return SystemTrayProbeState::Unavailable;
+}
 
 }  // namespace
 
@@ -38,9 +76,29 @@ TrayManager::TrayManager(QApplication &app, const TrayManagerOptions &opts)
       m_app(app),
       m_startupAction(opts.startupAction),
       m_defaultAutostartEnabled(opts.defaultAutostartEnabled),
-      m_trayAvailable(opts.trayAvailableOverride.value_or(QSystemTrayIcon::isSystemTrayAvailable())),
+      m_trayAvailable(opts.trayAvailableOverride.value_or(false)),
       m_xcbAvailable(opts.xcbAvailableOverride.value_or(app.platformName() == QLatin1String("xcb"))),
-      m_whatsNewReleasesOverride(opts.whatsNewReleasesOverride) {
+      m_whatsNewReleasesOverride(opts.whatsNewReleasesOverride),
+      m_trayProbeOverride(opts.trayProbeOverride),
+      m_autostartTrayWaitTimeoutMs(std::max(0, opts.autostartTrayWaitTimeoutMs)),
+      m_autostartTrayPollIntervalMs(std::max(10, opts.autostartTrayPollIntervalMs)),
+      m_autostartXEmbedDeferMs(std::max(0, opts.autostartXEmbedDeferMs)) {
+    if (!opts.trayAvailableOverride.has_value()) {
+        const bool isAutostart = (m_startupAction == QLatin1String("autostart"));
+        const SystemTrayProbeState probe = probeCurrentSystemTray();
+        if (probe == SystemTrayProbeState::SniReady) {
+            m_trayAvailable = true;
+        } else if (probe == SystemTrayProbeState::XEmbedReady && !isAutostart) {
+            m_trayAvailable = true;
+        } else if (isAutostart && m_autostartTrayWaitTimeoutMs > 0) {
+            m_trayAvailable = false;
+            m_waitingForAutostartTray = true;
+        } else {
+            m_trayAvailable = false;
+            m_waitingForAutostartTray = false;
+        }
+    }
+
     QPointer<TrayManager> self(this);
     StickyNote::setDecoratorPickerFactory([self](StickyNote *note) -> QWidget * {
         if (!note) {
@@ -71,7 +129,7 @@ TrayManager::TrayManager(QApplication &app, const TrayManagerOptions &opts)
         return picker;
     });
 
-    if (m_trayAvailable) {
+    if (m_trayAvailable || m_waitingForAutostartTray) {
         m_app.setQuitOnLastWindowClosed(false);
     } else {
         m_app.setQuitOnLastWindowClosed(true);
@@ -144,14 +202,18 @@ TrayManager::TrayManager(QApplication &app, const TrayManagerOptions &opts)
         }
     }
 
-    if (!m_trayAvailable) {
+    if (!m_trayAvailable && !m_waitingForAutostartTray) {
         showNotesList();
+    }
+    if (!m_trayAvailable && !opts.trayAvailableOverride.has_value()) {
+        startSystemTrayWatchers();
     }
 }
 
 TrayManager::~TrayManager() {
     m_tearingDown = true;
     StickyNote::setDecoratorPickerFactory(nullptr);
+    stopSystemTrayWatchers();
 
     if (m_screenRefreshTimer) {
         m_screenRefreshTimer->stop();
@@ -371,6 +433,198 @@ void TrayManager::saveAllNotes() {
 void TrayManager::dismissBusyCursor() {
     xwm::endStartupNotification();
     QTimer::singleShot(50, this, []() { xwm::endStartupNotification(); });
+}
+
+SystemTrayProbeState TrayManager::probeCurrentSystemTray() const {
+    if (m_trayProbeOverride) {
+        return m_trayProbeOverride();
+    }
+    return probeSystemTray(m_xcbAvailable);
+}
+
+void TrayManager::recheckSystemTrayAvailability() {
+    checkDeferredTrayAvailability();
+}
+
+void TrayManager::startSystemTrayWatchers() {
+    if (m_tearingDown || m_trayAvailable) {
+        return;
+    }
+
+    if (m_waitingForAutostartTray) {
+        m_autostartTrayWaitElapsed.start();
+        if (!m_trayWaitDeadlineTimer) {
+            m_trayWaitDeadlineTimer = new QTimer(this);
+            m_trayWaitDeadlineTimer->setSingleShot(true);
+            connect(
+                m_trayWaitDeadlineTimer,
+                &QTimer::timeout,
+                this,
+                &TrayManager::onAutostartTrayWaitTimedOut);
+        }
+        m_trayWaitDeadlineTimer->start(m_autostartTrayWaitTimeoutMs);
+
+        if (!m_trayWaitPollTimer) {
+            m_trayWaitPollTimer = new QTimer(this);
+            connect(
+                m_trayWaitPollTimer,
+                &QTimer::timeout,
+                this,
+                &TrayManager::checkDeferredTrayAvailability);
+        }
+        m_trayWaitPollTimer->start(m_autostartTrayPollIntervalMs);
+    }
+
+    if (!m_trayProbeOverride) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            if (!m_dbusTrayWatcher) {
+                m_dbusTrayWatcher = new QDBusServiceWatcher(
+                    QStringLiteral("org.kde.StatusNotifierWatcher"),
+                    bus,
+                    QDBusServiceWatcher::WatchForRegistration |
+                        QDBusServiceWatcher::WatchForOwnerChange,
+                    this);
+                connect(
+                    m_dbusTrayWatcher,
+                    &QDBusServiceWatcher::serviceRegistered,
+                    this,
+                    &TrayManager::onStatusNotifierWatcherAppeared);
+                connect(
+                    m_dbusTrayWatcher,
+                    &QDBusServiceWatcher::serviceOwnerChanged,
+                    this,
+                    [this](const QString &, const QString &, const QString &newOwner) {
+                        if (!newOwner.isEmpty()) {
+                            onStatusNotifierWatcherAppeared();
+                        }
+                    });
+            }
+            if (!m_dbusHostSignalConnected) {
+                m_dbusHostSignalConnected = bus.connect(
+                    QStringLiteral("org.kde.StatusNotifierWatcher"),
+                    QStringLiteral("/StatusNotifierWatcher"),
+                    QStringLiteral("org.kde.StatusNotifierWatcher"),
+                    QStringLiteral("StatusNotifierHostRegistered"),
+                    this,
+                    SLOT(checkDeferredTrayAvailability()));
+            }
+            QTimer::singleShot(0, this, &TrayManager::checkDeferredTrayAvailability);
+        }
+    }
+}
+
+void TrayManager::stopSystemTrayWatchers() {
+    if (m_trayWaitDeadlineTimer) {
+        m_trayWaitDeadlineTimer->stop();
+    }
+    if (m_trayWaitPollTimer) {
+        m_trayWaitPollTimer->stop();
+    }
+    if (m_watcherHostRetryTimer) {
+        m_watcherHostRetryTimer->stop();
+    }
+    m_watcherHostRetriesRemaining = 0;
+
+    if (m_dbusHostSignalConnected) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            bus.disconnect(
+                QStringLiteral("org.kde.StatusNotifierWatcher"),
+                QStringLiteral("/StatusNotifierWatcher"),
+                QStringLiteral("org.kde.StatusNotifierWatcher"),
+                QStringLiteral("StatusNotifierHostRegistered"),
+                this,
+                SLOT(checkDeferredTrayAvailability()));
+        }
+        m_dbusHostSignalConnected = false;
+    }
+    if (m_dbusTrayWatcher) {
+        m_dbusTrayWatcher->disconnect(this);
+        m_dbusTrayWatcher->deleteLater();
+        m_dbusTrayWatcher = nullptr;
+    }
+}
+
+void TrayManager::onStatusNotifierWatcherAppeared() {
+    if (m_tearingDown || m_trayAvailable) {
+        return;
+    }
+    checkDeferredTrayAvailability();
+    if (m_trayAvailable) {
+        return;
+    }
+    // lxqt-panel registers org.kde.StatusNotifierWatcher before RegisterStatusNotifierHost
+    // and does not emit StatusNotifierHostRegistered, so do a bounded follow-up burst.
+    m_watcherHostRetriesRemaining = kWatcherHostRetryCount;
+    if (!m_watcherHostRetryTimer) {
+        m_watcherHostRetryTimer = new QTimer(this);
+        m_watcherHostRetryTimer->setInterval(kWatcherHostRetryIntervalMs);
+        connect(m_watcherHostRetryTimer, &QTimer::timeout, this, [this]() {
+            if (m_tearingDown || m_trayAvailable) {
+                if (m_watcherHostRetryTimer) {
+                    m_watcherHostRetryTimer->stop();
+                }
+                return;
+            }
+            checkDeferredTrayAvailability();
+            if (m_trayAvailable || --m_watcherHostRetriesRemaining <= 0) {
+                if (m_watcherHostRetryTimer) {
+                    m_watcherHostRetryTimer->stop();
+                }
+            }
+        });
+    }
+    m_watcherHostRetryTimer->start();
+}
+
+void TrayManager::checkDeferredTrayAvailability() {
+    if (m_tearingDown || m_trayAvailable) {
+        return;
+    }
+    const SystemTrayProbeState probe = probeCurrentSystemTray();
+    const bool xembedAllowed = !m_waitingForAutostartTray ||
+                               !m_autostartTrayWaitElapsed.isValid() ||
+                               m_autostartTrayWaitElapsed.elapsed() >= m_autostartXEmbedDeferMs;
+    if (probe == SystemTrayProbeState::SniReady ||
+        (probe == SystemTrayProbeState::XEmbedReady && xembedAllowed)) {
+        adoptAvailableTray();
+    }
+}
+
+void TrayManager::onAutostartTrayWaitTimedOut() {
+    if (m_tearingDown || m_trayAvailable) {
+        return;
+    }
+    m_waitingForAutostartTray = false;
+    if (m_trayWaitDeadlineTimer) {
+        m_trayWaitDeadlineTimer->stop();
+    }
+    if (m_trayWaitPollTimer) {
+        m_trayWaitPollTimer->stop();
+    }
+    if (probeCurrentSystemTray() != SystemTrayProbeState::Unavailable) {
+        adoptAvailableTray();
+        return;
+    }
+    std::cerr << "[washi] system tray unavailable; using Notes List fallback\n";
+    m_app.setQuitOnLastWindowClosed(true);
+    showNotesList();
+}
+
+void TrayManager::adoptAvailableTray() {
+    if (m_tearingDown || m_trayAvailable) {
+        return;
+    }
+    m_waitingForAutostartTray = false;
+    stopSystemTrayWatchers();
+    m_trayAvailable = true;
+    m_app.setQuitOnLastWindowClosed(false);
+    setupTrayIcon(true);
+    if (hideFromDockEnabled()) {
+        applyHideFromDock(true);
+    }
+    std::cerr << "[washi] system tray became available; tray icon initialized\n";
 }
 
 void TrayManager::setupTrayIcon(bool syncSubmenu) {

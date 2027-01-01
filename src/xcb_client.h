@@ -64,6 +64,7 @@ public:
     XcbConnection &operator=(const XcbConnection &) = delete;
 
     xcb_window_t root() const noexcept { return m_root; }
+    int screenNumber() const noexcept { return m_screenNum; }
     uint8_t rootDepth() const noexcept { return m_rootDepth; }
     xcb_visualid_t rootVisual() const noexcept { return m_rootVisual; }
 
@@ -88,6 +89,7 @@ public:
         std::size_t byteLen);
 
     void deleteProperty(xcb_window_t window, xcb_atom_t atom);
+    xcb_window_t getSelectionOwner(xcb_atom_t selection);
     void lowerWindow(xcb_window_t window);
     void raiseWindow(xcb_window_t window);
     uint32_t currentServerTime();
@@ -132,6 +134,7 @@ private:
 
     xcb_connection_t *m_conn = nullptr;
     xcb_window_t m_root = 0;
+    int m_screenNum = 0;
     xcb_window_t m_timestampWin = 0;
     uint8_t m_rootDepth = 0;
     xcb_visualid_t m_rootVisual = 0;

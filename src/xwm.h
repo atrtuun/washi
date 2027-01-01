@@ -21,6 +21,7 @@ struct MapPrepareOptions {
 
 void closeCachedDisplay();
 bool isXcbPlatform();
+bool hasX11SystemTray();
 
 bool setAlwaysOnTop(QWidget *widget, bool enabled);
 bool setSkipTaskbar(QWidget *widget, bool enabled);

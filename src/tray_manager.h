@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -19,9 +20,12 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 
+#include <functional>
 #include <optional>
 #include <tuple>
 #include <vector>
+
+class QDBusServiceWatcher;
 
 namespace washi {
 
@@ -33,6 +37,12 @@ namespace widgets {
 class WashiMenu;
 }
 
+enum class SystemTrayProbeState {
+    Unavailable,
+    SniReady,
+    XEmbedReady,
+};
+
 struct TrayManagerOptions {
     QString startupAction = QString::fromLatin1(
         single_instance::kActivate.data(),
@@ -41,6 +51,10 @@ struct TrayManagerOptions {
     std::optional<bool> trayAvailableOverride;
     std::optional<bool> xcbAvailableOverride;
     std::optional<QMap<QString, whats_new::Release>> whatsNewReleasesOverride;
+    std::function<SystemTrayProbeState()> trayProbeOverride;
+    int autostartTrayWaitTimeoutMs = 10000;
+    int autostartTrayPollIntervalMs = 500;
+    int autostartXEmbedDeferMs = 2000;
 };
 
 struct CreateNoteOptions {
@@ -76,6 +90,7 @@ public:
     ~TrayManager() override;
 
     bool isTrayAvailable() const noexcept { return m_trayAvailable; }
+    bool isWaitingForAutostartTray() const noexcept { return m_waitingForAutostartTray; }
     bool isXcbAvailable() const noexcept { return m_xcbAvailable; }
     const QHash<QString, QPointer<StickyNote>> &openNotes() const noexcept { return m_openNotes; }
     QSystemTrayIcon *trayIcon() const noexcept { return m_trayIcon; }
@@ -98,8 +113,12 @@ public slots:
     void saveAllNotes();
     void quitApp();
     void syncShowNoteSubmenu();
+    void recheckSystemTrayAvailability();
 
 private slots:
+    void checkDeferredTrayAvailability();
+    void onStatusNotifierWatcherAppeared();
+    void onAutostartTrayWaitTimedOut();
     void onNoteSaved(const QString &noteId);
     void onNoteOpened(const QString &noteId);
     void onNoteClosed(const QString &noteId);
@@ -125,6 +144,10 @@ private:
     void buildMenu(bool syncSubmenu = true);
     std::vector<SubmenuEntry> desiredShowNoteEntries() const;
     void loadNotes();
+    SystemTrayProbeState probeCurrentSystemTray() const;
+    void startSystemTrayWatchers();
+    void stopSystemTrayWatchers();
+    void adoptAvailableTray();
 
     QApplication &m_app;
     QString m_startupAction;
@@ -132,6 +155,11 @@ private:
     bool m_trayAvailable = false;
     bool m_xcbAvailable = false;
     std::optional<QMap<QString, whats_new::Release>> m_whatsNewReleasesOverride;
+    std::function<SystemTrayProbeState()> m_trayProbeOverride;
+    int m_autostartTrayWaitTimeoutMs = 10000;
+    int m_autostartTrayPollIntervalMs = 500;
+    int m_autostartXEmbedDeferMs = 2000;
+    bool m_waitingForAutostartTray = false;
     bool m_loadingNotes = false;
     bool m_tearingDown = false;
     bool m_skipNextAboutToQuitSave = false;
@@ -147,6 +175,13 @@ private:
 
     QTimer *m_screenRefreshTimer = nullptr;
     QSet<QScreen *> m_connectedScreens;
+    QElapsedTimer m_autostartTrayWaitElapsed;
+    QTimer *m_trayWaitDeadlineTimer = nullptr;
+    QTimer *m_trayWaitPollTimer = nullptr;
+    QTimer *m_watcherHostRetryTimer = nullptr;
+    int m_watcherHostRetriesRemaining = 0;
+    QDBusServiceWatcher *m_dbusTrayWatcher = nullptr;
+    bool m_dbusHostSignalConnected = false;
 };
 
 }  // namespace washi

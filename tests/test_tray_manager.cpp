@@ -574,6 +574,134 @@ private slots:
         QVERIFY(tray.notesListWindow()->isVisible());
     }
 
+    void autostartWaitsForDelayedSniTrayAndAdoptsWithoutNotesListFallback() {
+        const auto s = washi::appSettings();
+        s->setValue(QStringLiteral("first_launch_completed"), true);
+        s->setValue(QString::fromLatin1(washi::config::kSettingHideFromDock), true);
+        s->sync();
+
+        washi::storage::NoteRecord rec;
+        rec.id = QStringLiteral("delayed-sni-1");
+        rec.title = QStringLiteral("Delayed SNI Note");
+        rec.content = QStringLiteral("<p>Hello</p>");
+        rec.collapsed = false;
+        rec.keepOnDesktop = true;
+        rec.isOpen = true;
+        m_db->saveNote(rec, true);
+
+        washi::SystemTrayProbeState probeState = washi::SystemTrayProbeState::Unavailable;
+        washi::TrayManagerOptions opts;
+        opts.startupAction = QStringLiteral("autostart");
+        opts.xcbAvailableOverride = true;
+        opts.defaultAutostartEnabled = false;
+        opts.trayProbeOverride = [&probeState]() { return probeState; };
+        opts.autostartTrayWaitTimeoutMs = 500;
+        opts.autostartTrayPollIntervalMs = 20;
+
+        washi::TrayManager tray(*qApp, opts);
+        QApplication::processEvents();
+
+        QVERIFY(!tray.isTrayAvailable());
+        QVERIFY(tray.isWaitingForAutostartTray());
+        QVERIFY(!qApp->quitOnLastWindowClosed());
+        QVERIFY(tray.notesListWindow() == nullptr);
+        QVERIFY(tray.trayIcon() == nullptr);
+        QCOMPARE(tray.openNotes().size(), 1);
+
+        probeState = washi::SystemTrayProbeState::SniReady;
+        QTRY_VERIFY_WITH_TIMEOUT(tray.isTrayAvailable(), 500);
+
+        QVERIFY(!tray.isWaitingForAutostartTray());
+        QVERIFY(tray.trayIcon() != nullptr);
+        QVERIFY(tray.trayMenu() != nullptr);
+        QVERIFY(tray.showNoteMenu() != nullptr);
+        QCOMPARE(tray.showNoteMenu()->actions().size(), 1);
+        QVERIFY(tray.notesListWindow() == nullptr);
+        QVERIFY(!qApp->quitOnLastWindowClosed());
+    }
+
+    void autostartFallsBackToNotesListAfterTrayTimeoutAndCanStillAdoptLateTray() {
+        const auto s = washi::appSettings();
+        s->setValue(QStringLiteral("first_launch_completed"), true);
+        s->sync();
+
+        washi::SystemTrayProbeState probeState = washi::SystemTrayProbeState::Unavailable;
+        washi::TrayManagerOptions opts;
+        opts.startupAction = QStringLiteral("autostart");
+        opts.xcbAvailableOverride = true;
+        opts.defaultAutostartEnabled = false;
+        opts.trayProbeOverride = [&probeState]() { return probeState; };
+        opts.autostartTrayWaitTimeoutMs = 80;
+        opts.autostartTrayPollIntervalMs = 20;
+
+        washi::TrayManager tray(*qApp, opts);
+        QApplication::processEvents();
+
+        QVERIFY(tray.isWaitingForAutostartTray());
+        QVERIFY(tray.notesListWindow() == nullptr);
+
+        QTRY_VERIFY_WITH_TIMEOUT(!tray.isWaitingForAutostartTray(), 500);
+        QVERIFY(!tray.isTrayAvailable());
+        QVERIFY(qApp->quitOnLastWindowClosed());
+        QVERIFY(tray.notesListWindow() != nullptr);
+        QVERIFY(tray.notesListWindow()->isVisible());
+
+        probeState = washi::SystemTrayProbeState::SniReady;
+        tray.recheckSystemTrayAvailability();
+        QApplication::processEvents();
+
+        QVERIFY(tray.isTrayAvailable());
+        QVERIFY(!qApp->quitOnLastWindowClosed());
+        QVERIFY(tray.trayIcon() != nullptr);
+        QVERIFY(tray.trayMenu() != nullptr);
+    }
+
+    void autostartDefersXEmbedBrieflyToPreferSniAndManualXEmbedIsImmediate() {
+        const auto s = washi::appSettings();
+        s->setValue(QStringLiteral("first_launch_completed"), true);
+        s->sync();
+
+        {
+            washi::TrayManagerOptions opts;
+            opts.startupAction = QStringLiteral("autostart");
+            opts.xcbAvailableOverride = true;
+            opts.defaultAutostartEnabled = false;
+            opts.trayProbeOverride = []() { return washi::SystemTrayProbeState::XEmbedReady; };
+            opts.autostartTrayWaitTimeoutMs = 400;
+            opts.autostartTrayPollIntervalMs = 20;
+            opts.autostartXEmbedDeferMs = 60;
+
+            washi::TrayManager tray(*qApp, opts);
+            QApplication::processEvents();
+
+            QVERIFY(!tray.isTrayAvailable());
+            QVERIFY(tray.isWaitingForAutostartTray());
+            QVERIFY(tray.notesListWindow() == nullptr);
+
+            QTRY_VERIFY_WITH_TIMEOUT(tray.isTrayAvailable(), 500);
+            QVERIFY(!tray.isWaitingForAutostartTray());
+            QVERIFY(tray.trayIcon() != nullptr);
+            QVERIFY(tray.trayMenu() != nullptr);
+        }
+        QApplication::processEvents();
+
+        {
+            washi::TrayManagerOptions opts;
+            opts.startupAction = QStringLiteral("activate");
+            opts.xcbAvailableOverride = true;
+            opts.defaultAutostartEnabled = false;
+            opts.trayProbeOverride = []() { return washi::SystemTrayProbeState::XEmbedReady; };
+
+            washi::TrayManager tray(*qApp, opts);
+            QApplication::processEvents();
+
+            QVERIFY(tray.isTrayAvailable());
+            QVERIFY(!tray.isWaitingForAutostartTray());
+            QVERIFY(tray.trayIcon() != nullptr);
+            QVERIFY(!qApp->quitOnLastWindowClosed());
+        }
+    }
+
 private:
     QTemporaryDir m_tempDir;
     std::shared_ptr<washi::storage::NoteDatabase> m_db;

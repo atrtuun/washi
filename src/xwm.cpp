@@ -651,6 +651,19 @@ bool isXcbPlatform() {
     return QGuiApplication::platformName() == QLatin1String("xcb");
 }
 
+bool hasX11SystemTray() {
+    if (!isXcbPlatform()) {
+        return false;
+    }
+    return xcb::withConnection([](xcb::XcbConnection &conn) {
+        const std::string selectionName =
+            "_NET_SYSTEM_TRAY_S" + std::to_string(conn.screenNumber());
+        const xcb_atom_t selectionAtom = conn.internAtom(selectionName);
+        return selectionAtom != XCB_ATOM_NONE &&
+               conn.getSelectionOwner(selectionAtom) != XCB_NONE;
+    });
+}
+
 bool setAlwaysOnTop(QWidget *widget, bool enabled) {
     return sendWmState(widget, {kStateAbove}, enabled);
 }

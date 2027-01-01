@@ -59,11 +59,31 @@ private slots:
         const QString content = QString::fromUtf8(desktopFile.readAll());
         QVERIFY(content.contains(QStringLiteral("Name=Washi Test")));
         QVERIFY(content.contains(QStringLiteral("--autostart")));
+        QVERIFY(content.contains(QStringLiteral("X-GNOME-Autostart-enabled=true")));
+        QVERIFY(content.contains(QStringLiteral("X-LXQt-Need-Tray=true")));
         desktopFile.close();
 
         // Calling again should be idempotent
         washi::autostart::setEnabled(true, dummyExe);
         QVERIFY(washi::autostart::isEnabled());
+
+        // Existing entries missing X-LXQt-Need-Tray=true are migrated in-place
+        QVERIFY(desktopFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        desktopFile.write(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Washi Test\n"
+            "Exec=/usr/bin/washi --autostart\n"
+            "X-GNOME-Autostart-enabled=true\n"
+            "Terminal=false\n"
+            "Categories=Utility;\n");
+        desktopFile.close();
+
+        washi::autostart::setEnabled(true, dummyExe);
+        QVERIFY(desktopFile.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString migrated = QString::fromUtf8(desktopFile.readAll());
+        QVERIFY(migrated.contains(QStringLiteral("X-LXQt-Need-Tray=true")));
+        desktopFile.close();
 
         washi::autostart::setEnabled(false, dummyExe);
         QVERIFY(!washi::autostart::isEnabled());

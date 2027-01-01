@@ -52,14 +52,17 @@ XcbConnection::XcbConnection(const char *displayName) {
     const xcb_setup_t *setup = ::xcb_get_setup(m_conn);
     xcb_screen_iterator_t it = ::xcb_setup_roots_iterator(setup);
     const int target = std::max(0, screenNum);
+    int actualScreen = 0;
     for (int i = 0; i < target && it.rem > 1; ++i) {
         ::xcb_screen_next(&it);
+        ++actualScreen;
     }
     if (!it.data) {
         close();
         throw std::runtime_error("no X11 screens available");
     }
     m_root = it.data->root;
+    m_screenNum = actualScreen;
     m_rootDepth = it.data->root_depth;
     m_rootVisual = it.data->root_visual;
 }
@@ -168,6 +171,23 @@ void XcbConnection::changeProperty(
 void XcbConnection::deleteProperty(xcb_window_t window, xcb_atom_t atom) {
     ensureConnected();
     ::xcb_delete_property(m_conn, window, atom);
+}
+
+xcb_window_t XcbConnection::getSelectionOwner(xcb_atom_t selection) {
+    ensureConnected();
+    if (selection == XCB_ATOM_NONE) {
+        return XCB_NONE;
+    }
+    const xcb_get_selection_owner_cookie_t cookie = ::xcb_get_selection_owner(m_conn, selection);
+    xcb_get_selection_owner_reply_t *rep = ::xcb_get_selection_owner_reply(m_conn, cookie, nullptr);
+    if (!rep) {
+        ensureConnected();
+        return XCB_NONE;
+    }
+    const xcb_window_t owner = rep->owner;
+    std::free(rep);
+    ensureConnected();
+    return owner;
 }
 
 void XcbConnection::lowerWindow(xcb_window_t window) {

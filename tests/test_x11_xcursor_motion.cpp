@@ -133,6 +133,7 @@ private slots:
         QWidget w;
         w.resize(100, 100);
         QVERIFY(!washi::xwm::isXcbPlatform());
+        QVERIFY(!washi::xwm::hasX11SystemTray());
         QVERIFY(!washi::xwm::nativeWindowSize(&w).has_value());
         // Calling nativeWindowSize must NOT force native handle creation
         QVERIFY(!w.testAttribute(Qt::WA_WState_Created));

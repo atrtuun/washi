@@ -159,6 +159,7 @@ void setEnabled(bool enabled, const QString &executableOverride) {
                            "Name=%1\n"
                            "Exec=%2\n"
                            "X-GNOME-Autostart-enabled=true\n"
+                           "X-LXQt-Need-Tray=true\n"
                            "Terminal=false\n"
                            "Categories=Utility;\n")
                 .arg(displayName, execLine(executableOverride));
