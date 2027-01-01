@@ -59,11 +59,11 @@
       <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-2.png</image>
     </screenshot>
     <screenshot>
-      <caption>Rich text, interactive checklists, in-note find, and a searchable Notes List</caption>
+      <caption>Rich text, checklists, in-note find, Notes List, and system tray menu</caption>
       <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-3.png</image>
     </screenshot>
     <screenshot>
-      <caption>Customize corner stickers, fold notes into circles, and open the tray menu</caption>
+      <caption>Customize corner stickers, adjust Settings, and fold notes into circles</caption>
       <image type="source" width="1920" height="1080">https://raw.githubusercontent.com/atrtuun/washi/v1.0.0/screenshots/screenshot-4.png</image>
     </screenshot>
   </screenshots>
@@ -107,6 +107,6 @@
   </branding>
 
   <releases>
-    <release version="1.0.0" date="2026-12-30" />
+    <release version="1.0.0" date="2027-01-01" />
   </releases>
 </component>

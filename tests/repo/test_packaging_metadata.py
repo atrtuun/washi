@@ -53,13 +53,13 @@ class PackagingMetadataTest(unittest.TestCase):
         license_text = _read("LICENSE")
         self.assertIn("GNU GENERAL PUBLIC LICENSE", license_text)
         self.assertIn("Version 3, 29 June 2007", license_text)
-        self.assertIn("Copyright (C) 2026 Aung Thura Tun", license_text)
+        self.assertIn("Copyright (C) 2026-2027 Aung Thura Tun", license_text)
         self.assertIn("Copyright (C) 2025 Dabobroto Sarkar", license_text)
 
         mit_text = _read("LICENSE-MIT")
         self.assertIn("MIT License", mit_text)
         self.assertIn("Copyright (c) 2025 Dabobroto Sarkar", mit_text)
-        self.assertIn("Copyright (c) 2026 Aung Thura Tun", mit_text)
+        self.assertIn("Copyright (c) 2026-2027 Aung Thura Tun", mit_text)
 
         self.assertIn("license: GPL-3.0-or-later", _read("snap/snapcraft.yaml"))
         self.assertIn("License:        GPL-3.0-or-later", _read("packaging/rpm/washi.spec"))
@@ -236,9 +236,28 @@ class PackagingMetadataTest(unittest.TestCase):
         self.assertIn("MIT License", license_text)
 
         qrc_text = _read("resources/washi.qrc")
-        for png in ("app_icon.png", "tray_icon.png", "note-decorator-1.png", "note-decorator-2.png", "note-decorator-3.png"):
+        for png in ("app_icon.png", "tray_icon.png"):
             self.assertTrue((REPO_ROOT / "assets" / png).is_file(), png)
             self.assertIn(f"../assets/{png}</file>", qrc_text, png)
+
+        builtin_stickers = (
+            "sticker-bonsai.png",
+            "sticker-checklist.png",
+            "sticker-folder.png",
+            "sticker-sparkle-jar.png",
+            "sticker-megaphone-cat.png",
+        )
+        for png in builtin_stickers:
+            path = REPO_ROOT / "assets" / png
+            self.assertTrue(path.is_file(), png)
+            self.assertIn(f"../assets/{png}</file>", qrc_text, png)
+            w, h, color_type = _png_ihdr(path)
+            self.assertEqual(color_type, 6, png)
+            self.assertLessEqual(max(w, h), 800, png)
+
+        for legacy in ("note-decorator-1.png", "note-decorator-2.png", "note-decorator-3.png"):
+            self.assertFalse((REPO_ROOT / "assets" / legacy).exists(), legacy)
+            self.assertNotIn(legacy, qrc_text, legacy)
 
         symbolic_svg = REPO_ROOT / "assets" / f"{APP_ID}-symbolic.svg"
         self.assertTrue(symbolic_svg.is_file(), str(symbolic_svg))

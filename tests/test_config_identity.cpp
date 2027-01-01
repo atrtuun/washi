@@ -24,9 +24,18 @@ private slots:
         QCOMPARE(washi::config::clampNoteFontSizeVariant(QVariant("bad")), 12);
         QCOMPARE(washi::config::clampNoteFontSizeVariant(QVariant(16)), 16);
 
-        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("1")), QStringLiteral("vases"));
-        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("2")), QStringLiteral("autumn"));
-        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("3")), QStringLiteral("lamp"));
+        QCOMPARE(QString::fromLatin1(washi::config::kDefaultDecorator), QStringLiteral("none"));
+        QVERIFY(!washi::config::kDefaultNoteDecorated);
+        const auto &presets = washi::config::decoratorPresets();
+        QCOMPARE(presets.size(), 6);
+        QCOMPARE(presets.first().id, QStringLiteral("bonsai"));
+        QCOMPARE(presets.last().id, QStringLiteral("none"));
+        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("1")), QStringLiteral("bonsai"));
+        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("true")), QStringLiteral("bonsai"));
+        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("2")), QStringLiteral("checklist"));
+        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("3")), QStringLiteral("folder"));
+        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("4")), QStringLiteral("sparkle_jar"));
+        QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("5")), QStringLiteral("megaphone_cat"));
         QCOMPARE(washi::config::normalizeDecoratorId(QStringLiteral("off")), QStringLiteral("none"));
         QCOMPARE(washi::config::shortcut(QStringLiteral("new_note")), QStringLiteral("Ctrl+N"));
         QCOMPARE(washi::config::shortcutReference().size(), 3);

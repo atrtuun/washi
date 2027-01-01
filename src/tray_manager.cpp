@@ -55,6 +55,7 @@ TrayManager::TrayManager(QApplication &app, const TrayManagerOptions &opts)
             note->decoratorFlipV(),
             utils::getTheme(note->themeName()).bg);
         picker->setAttribute(Qt::WA_DeleteOnClose, true);
+        picker->setOwnerNote(note);
         QObject::connect(
             picker,
             &DecoratorPickerDialog::configChanged,

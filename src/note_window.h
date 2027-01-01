@@ -40,6 +40,7 @@ class TitleBar;
 
 namespace widgets {
 class ResizeCornerHint;
+class RoundedHairlineOverlay;
 }
 
 QString plainTextFromContent(const QString &content);
@@ -138,6 +139,7 @@ public:
     note_widgets::OverlayScrollBar *scrollOverlay() const noexcept { return m_scrollOverlay; }
     NoteDecorator *decorator() const noexcept { return m_decorator; }
     widgets::ResizeCornerHint *resizeHint() const noexcept { return m_resizeHint; }
+    widgets::RoundedHairlineOverlay *borderOverlay() const noexcept { return m_borderOverlay; }
     note_widgets::FindBar *findBar();
     note_widgets::OptionsPanel *optionsPanel() const noexcept;
 
@@ -164,8 +166,13 @@ public:
     void discardAndClose();
     void markOpenInDb(bool open = true);
     void attachDecoratorPicker(QWidget *picker);
+    QWidget *decoratorPicker() const noexcept { return m_decoratorPicker.data(); }
+    bool widgetBelongsToNote(QWidget *widget) const;
+    bool windowBelongsToNote(QWindow *qwindow) const;
+    bool isActivelyResizingOrMoving() const;
 
 public slots:
+    void onDecoratorPickerClosed(QWidget *picker, bool restoreFocus = false);
     void openFindBar();
     void closeFindBar(bool restoreFocus = true);
     void findNext();
@@ -188,6 +195,7 @@ signals:
     void noteClosed(const QString &noteId);
     void noteOpened(const QString &noteId);
     void titleChanged(const QString &noteId, const QString &newTitle);
+    void themeChanged(const QString &themeName);
     void decoratorPickerRequested();
 
 protected:
@@ -291,12 +299,10 @@ private:
     void connectFocusTracking();
     void disconnectFocusTracking();
     QList<QWidget *> ownedRoots() const;
-    bool widgetBelongsToNote(QWidget *widget) const;
-    bool windowBelongsToNote(QWindow *qwindow) const;
     bool widgetBelongsToCircle(QWidget *widget) const;
     bool isCircleInteractionActive() const;
+    bool hasVisibleInspectorOrMenu() const;
     bool isFocusWithinNoteFamily() const;
-    bool isActivelyResizingOrMoving() const;
     bool shouldAutoCollapseOnBlur() const;
     void scheduleBlurCollapse();
 
@@ -375,6 +381,7 @@ private:
 
     QPointer<note_widgets::OptionsPanel> m_optionsPanel;
     QPointer<QWidget> m_decoratorPicker;
+    bool m_decoratorPickerActive = false;
     note_widgets::FindBar *m_findBar = nullptr;
     struct FindBarTheme {
         QString bg;
@@ -440,6 +447,7 @@ private:
     note_widgets::FormatBar *m_formatBar = nullptr;
     NoteDecorator *m_decorator = nullptr;
     widgets::ResizeCornerHint *m_resizeHint = nullptr;
+    widgets::RoundedHairlineOverlay *m_borderOverlay = nullptr;
 
     QShortcut *m_collapseShortcut = nullptr;
     QShortcut *m_findShortcut = nullptr;

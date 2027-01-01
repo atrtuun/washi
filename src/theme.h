@@ -22,6 +22,10 @@ inline constexpr const char *kMenuBgColor = "#2b2b2b";
 inline constexpr const char *kMenuHoverColor = "#383838";
 inline constexpr const char *kMenuPressedColor = "#444444";
 inline constexpr const char *kMenuDividerColor = "#383838";
+inline constexpr const char *kMenuBorderColor = "#404040";
+inline constexpr double kWindowHairlineWidthPx = 1.0;
+inline constexpr int kNoteLightHairlineAlpha = 28;
+inline constexpr int kNoteDarkHairlineAlpha = 26;
 inline constexpr const char *kMenuTextColor = "#ffffff";
 inline constexpr const char *kMenuDisabledTextColor = "#a4a4a4";
 inline constexpr const char *kMenuDangerHoverColor = "#3d2426";
@@ -44,6 +48,7 @@ inline constexpr double kMinimumUsableContrast = 3.0;
 
 QPalette darkPalette();
 bool isDarkPalette(const QPalette &palette);
+QColor noteHairlineColor(bool isDark);
 QPalette install(QGuiApplication &app);
 QFont installAppFont(QGuiApplication &app);
 QPalette pinPalette(QWidget *widget, const QString &windowColor = {});

@@ -25,7 +25,7 @@ class WashiMenu;
 }
 
 inline constexpr int kCircleIconPx = 24;
-inline constexpr double kCircleIconStrokeWidth = 1.4;
+inline constexpr double kCircleIconStrokeWidth = 1.6;
 inline constexpr int kCircleBrandIconPx = 24;
 inline constexpr double kCircleBorderPx = 1.5;
 

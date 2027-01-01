@@ -19,14 +19,25 @@ private slots:
         const QStringList expectedAssets = {
             QStringLiteral(":/washi/assets/app_icon.png"),
             QStringLiteral(":/washi/assets/tray_icon.png"),
-            QStringLiteral(":/washi/assets/note-decorator-1.png"),
-            QStringLiteral(":/washi/assets/note-decorator-2.png"),
-            QStringLiteral(":/washi/assets/note-decorator-3.png"),
+            QStringLiteral(":/washi/assets/sticker-bonsai.png"),
+            QStringLiteral(":/washi/assets/sticker-checklist.png"),
+            QStringLiteral(":/washi/assets/sticker-folder.png"),
+            QStringLiteral(":/washi/assets/sticker-sparkle-jar.png"),
+            QStringLiteral(":/washi/assets/sticker-megaphone-cat.png"),
         };
         for (const QString &path : expectedAssets) {
             QVERIFY2(QFile::exists(path), qPrintable(path));
             QImage img(path);
             QVERIFY2(!img.isNull(), qPrintable(path));
+        }
+
+        const QStringList legacyAssets = {
+            QStringLiteral(":/washi/assets/note-decorator-1.png"),
+            QStringLiteral(":/washi/assets/note-decorator-2.png"),
+            QStringLiteral(":/washi/assets/note-decorator-3.png"),
+        };
+        for (const QString &path : legacyAssets) {
+            QVERIFY2(!QFile::exists(path), qPrintable(path));
         }
 
         const QString symbolicPath =

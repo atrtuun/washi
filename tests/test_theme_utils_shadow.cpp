@@ -504,8 +504,9 @@ private slots:
             QStringLiteral("washi-dec-test"));
         washi::NoteDecorator::clearCachesForTest();
 
-        QCOMPARE(washi::decorators::getBuiltinDecorators().size(), 3);
-        QVERIFY(washi::decorators::getDecoratorImagePath(QStringLiteral("vases")).startsWith(QStringLiteral(":/")));
+        QCOMPARE(washi::decorators::getBuiltinDecorators().size(), 5);
+        QVERIFY(washi::decorators::getDecoratorImagePath(QStringLiteral("bonsai")).startsWith(QStringLiteral(":/")));
+        QVERIFY(washi::decorators::getDecoratorImagePath(QStringLiteral("vases")).isEmpty());
         QVERIFY(washi::decorators::getDecoratorImagePath(QStringLiteral("none")).isEmpty());
 
         // Import small custom PNG (preserved at original 32x32 resolution)
@@ -1141,7 +1142,7 @@ private slots:
 
         // Built-in thumbnail survives custom deletion while orphans & deleted custom thumbnails are purged.
         const QString builtinPath =
-            washi::decorators::getDecoratorImagePath(QStringLiteral("vases"));
+            washi::decorators::getDecoratorImagePath(QStringLiteral("bonsai"));
         QVERIFY(!builtinPath.isEmpty());
         const QString builtinThumbPath =
             washi::decorators::cachedDecoratorThumbnailPath(builtinPath, 56);

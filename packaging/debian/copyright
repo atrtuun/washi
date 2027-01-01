@@ -4,7 +4,7 @@ Source: https://github.com/atrtuun/washi
 
 Files: *
 Copyright: 2025 Dabobroto Sarkar
-           2026 Aung Thura Tun
+           2026-2027 Aung Thura Tun
 License: GPL-3.0-or-later
  This program is free software: you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free Software
@@ -20,7 +20,7 @@ License: GPL-3.0-or-later
 
 Files: LICENSE-MIT
 Copyright: 2025 Dabobroto Sarkar
-           2026 Aung Thura Tun
+           2026-2027 Aung Thura Tun
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
@@ -41,7 +41,7 @@ License: MIT
  SOFTWARE.
 
 Files: assets/icons/*
-Copyright: 2020-2025 Paweł Kuna
+Copyright: 2020-2026 Paweł Kuna
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

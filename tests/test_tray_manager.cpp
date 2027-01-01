@@ -75,6 +75,13 @@ private slots:
         auto *note = tray.openNotes().begin().value().data();
         QVERIFY(note != nullptr);
         QCOMPARE(note->title(), QStringLiteral("Welcome to Washi"));
+        QCOMPARE(note->decoratorType(), QStringLiteral("none"));
+        QVERIFY(!note->isDecorated());
+
+        auto *created = tray.createNewNote();
+        QVERIFY(created != nullptr);
+        QCOMPARE(created->decoratorType(), QStringLiteral("none"));
+        QVERIFY(!created->isDecorated());
 
         const auto s = washi::appSettings();
         QVERIFY(s->value(QStringLiteral("first_launch_completed")).toBool());

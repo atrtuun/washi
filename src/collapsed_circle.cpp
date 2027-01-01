@@ -51,8 +51,8 @@ void applyCenterScale(QPainter &painter, const QPointF &center, double scale) {
 
 QColor circleControlColor(const config::NoteTheme &theme) {
     return QColor(utils::isDarkColor(theme.bg)
-                      ? QStringLiteral("#cccccc")
-                      : QStringLiteral("#555555"));
+                      ? QStringLiteral("#f0f0f0")
+                      : QStringLiteral("#1a1a1a"));
 }
 
 }  // namespace
@@ -508,7 +508,7 @@ QColor CollapsedCircle::borderColor() const {
                           0.20 + 0.10 * hover + 0.08 * press);
     }
     if (!m_collapsed && !m_noteFocused) {
-        border.setAlphaF(0.55 + 0.45 * hover);
+        border.setAlphaF(0.68 + 0.32 * hover);
     }
     return border;
 }

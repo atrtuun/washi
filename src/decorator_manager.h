@@ -8,7 +8,7 @@
 
 namespace washi::decorators {
 
-inline constexpr const char *kDefaultDecoratorId = "vases";
+inline constexpr const char *kDefaultDecoratorId = "bonsai";
 inline constexpr double kDefaultOpacity = 0.85;
 inline constexpr const char *kCustomPrefix = "custom:";
 inline constexpr int kMaxDecoratorCachePx = 800;

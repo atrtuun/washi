@@ -90,7 +90,13 @@ jobs:
       - name: Collect the package
         run: |
           mkdir -p dist
-          cp build/rpm/RPMS/*/*.rpm dist/
+          shopt -s nullglob
+          for rpm in build/rpm/RPMS/*/*.rpm; do
+            case "$(basename "$rpm")" in
+              *-debuginfo-*.rpm|*-debugsource-*.rpm) continue ;;
+            esac
+            cp "$rpm" dist/
+          done
 
       - name: Upload the RPM package
         uses: actions/upload-artifact@v7

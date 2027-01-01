@@ -129,7 +129,7 @@ void NoteDatabase::initDb() {
         "    title TEXT,"
         "    last_edited TEXT,"
         "    pinned INTEGER NOT NULL DEFAULT 0,"
-        "    decorated TEXT NOT NULL DEFAULT 'vases',"
+        "    decorated TEXT NOT NULL DEFAULT 'none',"
         "    decorator_size REAL NOT NULL DEFAULT 0.35,"
         "    decorator_opacity REAL NOT NULL DEFAULT 0.85,"
         "    decorator_anchor TEXT NOT NULL DEFAULT 'bottom_right',"
@@ -146,7 +146,7 @@ void NoteDatabase::initDb() {
         "ON notes(last_edited DESC);");
 
     static constexpr const char *kAlterStatements[] = {
-        "ALTER TABLE notes ADD COLUMN decorated TEXT NOT NULL DEFAULT 'vases';",
+        "ALTER TABLE notes ADD COLUMN decorated TEXT NOT NULL DEFAULT 'none';",
         "ALTER TABLE notes ADD COLUMN decorator_size REAL NOT NULL DEFAULT 0.35;",
         "ALTER TABLE notes ADD COLUMN decorator_opacity REAL NOT NULL DEFAULT 0.85;",
         "ALTER TABLE notes ADD COLUMN decorator_anchor TEXT NOT NULL DEFAULT 'bottom_right';",
@@ -292,7 +292,7 @@ NoteRecord NoteDatabase::readRow(void *stmtPtr) {
     rec.lastEdited = colOptText(stmt, 6);
     rec.pinned = ::sqlite3_column_int(stmt, 7) != 0;
     rec.decorated = (::sqlite3_column_type(stmt, 8) == SQLITE_NULL)
-                        ? QStringLiteral("vases")
+                        ? QString::fromLatin1(config::kDefaultDecorator)
                         : config::normalizeDecoratorId(colText(stmt, 8));
     rec.decoratorSize = (::sqlite3_column_type(stmt, 9) == SQLITE_NULL)
                             ? 0.35

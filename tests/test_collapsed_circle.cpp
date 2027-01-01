@@ -2,12 +2,17 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QImage>
+#include <QPainter>
 #include <QPixmap>
 #include <QTimer>
 #include <QtTest>
 
+#include <algorithm>
+#include <cmath>
+
 #include "collapsed_circle.h"
 #include "config.h"
+#include "theme.h"
 #include "utils.h"
 #include "widgets.h"
 
@@ -89,42 +94,112 @@ private slots:
     void circleIconMatchesNoteControlColorAndStrokeWeight() {
         washi::CollapsedCircle circle;
         circle.applyTheme(washi::utils::getTheme(QStringLiteral("purple")));
-        QCOMPARE(circle.iconColor(), QColor(QStringLiteral("#555555")));
+        QCOMPARE(circle.iconColor(), QColor(QStringLiteral("#1a1a1a")));
 
         circle.applyTheme(washi::utils::getTheme(QStringLiteral("charcoal")));
-        QCOMPARE(circle.iconColor(), QColor(QStringLiteral("#cccccc")));
+        QCOMPARE(circle.iconColor(), QColor(QStringLiteral("#f0f0f0")));
 
         const QImage thin = washi::utils::iconPixmap(
                                 QStringLiteral("minimize"),
-                                QStringLiteral("#555555"),
+                                QStringLiteral("#1a1a1a"),
                                 washi::kCircleIconPx,
                                 washi::kCircleIconStrokeWidth)
                                 .toImage();
         const QImage thick = washi::utils::iconPixmap(
                                  QStringLiteral("minimize"),
-                                 QStringLiteral("#555555"),
+                                 QStringLiteral("#1a1a1a"),
                                  washi::kCircleIconPx,
                                  0.0)
                                  .toImage();
 
-        auto countInkPixels = [](const QImage &img) {
-            int count = 0;
+        auto sumInkAlpha = [](const QImage &img) {
+            qint64 total = 0;
             for (int y = 0; y < img.height(); ++y) {
                 for (int x = 0; x < img.width(); ++x) {
-                    if (qAlpha(img.pixel(x, y)) > 64) {
-                        ++count;
-                    }
+                    total += static_cast<qint64>(qAlpha(img.pixel(x, y)));
                 }
             }
-            return count;
+            return total;
         };
 
-        const int thinCount = countInkPixels(thin);
-        const int thickCount = countInkPixels(thick);
-        QVERIFY(thinCount > 0);
+        const qint64 thinInk = sumInkAlpha(thin);
+        const qint64 thickInk = sumInkAlpha(thick);
+        QVERIFY(thinInk > 0);
         QVERIFY2(
-            thinCount < thickCount,
-            qPrintable(QStringLiteral("thin=%1 thick=%2").arg(thinCount).arg(thickCount)));
+            thinInk < thickInk,
+            qPrintable(QStringLiteral("thin=%1 thick=%2").arg(thinInk).arg(thickInk)));
+    }
+
+    void unfocusedMinimizeIconMaintainsContrastAcrossThemesAndBackgrounds() {
+        QVERIFY(
+            washi::config::kCollapsedCircleUnfocusedAlpha <
+            washi::config::kCollapsedCircleIdleAlpha);
+        QVERIFY(
+            washi::config::kCollapsedCircleIdleAlpha <
+            washi::config::kCollapsedCircleHoverAlpha);
+        QVERIFY(
+            washi::config::kCollapsedCircleHoverAlpha <
+            washi::config::kCollapsedCirclePressedAlpha);
+
+        auto compositeOver = [](const QColor &fg, double alpha, const QColor &bg) {
+            return QColor(
+                static_cast<int>(std::llround(fg.red() * alpha + bg.red() * (1.0 - alpha))),
+                static_cast<int>(std::llround(fg.green() * alpha + bg.green() * (1.0 - alpha))),
+                static_cast<int>(std::llround(fg.blue() * alpha + bg.blue() * (1.0 - alpha))));
+        };
+
+        const QList<QColor> backgrounds = {
+            QColor(QStringLiteral("#1E1E1E")),
+            QColor(QStringLiteral("#808080")),
+            QColor(QStringLiteral("#FFFFFF")),
+        };
+
+        for (const auto &theme : washi::config::themes()) {
+            washi::CollapsedCircle circle;
+            circle.applyTheme(theme);
+            circle.setCollapsed(false);
+            circle.setNoteFocused(false);
+            circle.setStateLevelImmediate(0.0);
+
+            const QImage grabbed =
+                circle.grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+
+            for (const QColor &bg : backgrounds) {
+                const QColor surface = compositeOver(
+                    QColor(theme.title), washi::config::kCollapsedCircleUnfocusedAlpha, bg);
+                const QColor ink = compositeOver(
+                    circle.iconColor(),
+                    washi::config::kCollapsedCircleUnfocusedIconAlpha,
+                    surface);
+                const double analyticalCr = washi::theme::contrastRatio(ink, surface);
+                QVERIFY2(
+                    analyticalCr >= 3.0,
+                    qPrintable(QStringLiteral("theme=%1 bg=%2 analyticalCr=%3")
+                                   .arg(theme.id, bg.name())
+                                   .arg(analyticalCr, 0, 'f', 2)));
+
+                QImage canvas(circle.size(), QImage::Format_ARGB32_Premultiplied);
+                canvas.fill(bg);
+                {
+                    QPainter p(&canvas);
+                    p.drawImage(canvas.rect(), grabbed);
+                }
+                const QColor centerColor = canvas.pixelColor(24, 24);
+                double maxContrast = 0.0;
+                for (int y = 14; y <= 34; ++y) {
+                    for (int x = 14; x <= 34; ++x) {
+                        maxContrast = std::max(
+                            maxContrast,
+                            washi::theme::contrastRatio(canvas.pixelColor(x, y), centerColor));
+                    }
+                }
+                QVERIFY2(
+                    maxContrast >= 2.4,
+                    qPrintable(QStringLiteral("theme=%1 bg=%2 maxContrast=%3")
+                                   .arg(theme.id, bg.name())
+                                   .arg(maxContrast, 0, 'f', 2)));
+            }
+        }
     }
 };
 

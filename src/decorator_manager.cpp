@@ -379,18 +379,16 @@ QString getDecoratorImagePath(const QString &decoratorId) {
         return {};
     }
 
-    QString filename;
-    if (cleanId == QLatin1String("vases") || cleanId == QLatin1String("note-decorator-1")) {
-        filename = QStringLiteral("note-decorator-1.png");
-    } else if (cleanId == QLatin1String("autumn") || cleanId == QLatin1String("note-decorator-2")) {
-        filename = QStringLiteral("note-decorator-2.png");
-    } else if (cleanId == QLatin1String("lamp") || cleanId == QLatin1String("note-decorator-3")) {
-        filename = QStringLiteral("note-decorator-3.png");
-    }
-    if (!filename.isEmpty()) {
-        const QString resPath = QStringLiteral(":/washi/assets/%1").arg(filename);
-        if (QFile::exists(resPath)) {
-            return resPath;
+    for (const auto &preset : config::decoratorPresets()) {
+        if (preset.id == QLatin1String("none") || preset.file.isEmpty()) {
+            continue;
+        }
+        if (cleanId == preset.id) {
+            const QString resPath = QStringLiteral(":/washi/assets/%1").arg(preset.file);
+            if (QFile::exists(resPath)) {
+                return resPath;
+            }
+            break;
         }
     }
 

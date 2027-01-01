@@ -79,6 +79,18 @@ class CiWorkflowsTest(unittest.TestCase):
         self.assertIn("make deb", _commands(jobs["deb"]))
         self.assertIn("make rpm", _commands(jobs["rpm"]))
 
+    def test_package_workflow_rpm_excludes_debug_subpackages(self):
+        rpm_job = _workflow("package.yml")["jobs"]["rpm"]
+        collect_steps = [
+            step
+            for step in rpm_job["steps"]
+            if isinstance(step, dict) and step.get("name") == "Collect the package"
+        ]
+        self.assertEqual(len(collect_steps), 1)
+        run_script = collect_steps[0]["run"]
+        self.assertIn("*-debuginfo-*.rpm", run_script)
+        self.assertIn("*-debugsource-*.rpm", run_script)
+
     def test_snap_workflows_use_matching_snapcraft_channel(self):
         package_snap = _workflow("package.yml")["jobs"]["snap"]
         publish_snap = _workflow("snap-publish.yml")["jobs"]["build-and-publish"]
@@ -147,6 +159,18 @@ class CiWorkflowsTest(unittest.TestCase):
         publish = workflow["jobs"]["publish"]
         self.assertEqual(publish["permissions"]["contents"], "write")
         self.assertEqual(set(publish["needs"]), {"verify", "test", "packages"})
+
+    def test_release_publish_sets_gh_repo_without_checkout(self):
+        publish_job = _workflow("release.yml")["jobs"]["publish"]
+        release_steps = [
+            step
+            for step in publish_job["steps"]
+            if isinstance(step, dict) and "gh release create" in step.get("run", "")
+        ]
+        self.assertEqual(len(release_steps), 1)
+        env = release_steps[0].get("env", {})
+        self.assertEqual(env.get("GH_TOKEN"), "${{ github.token }}")
+        self.assertEqual(env.get("GH_REPO"), "${{ github.repository }}")
 
     def test_release_reuses_the_package_workflow(self):
         packages = _workflow("release.yml")["jobs"]["packages"]

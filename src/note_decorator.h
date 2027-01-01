@@ -37,7 +37,7 @@ public:
 
     explicit NoteDecorator(
         QWidget *parent = nullptr,
-        const QString &decoratorId = QStringLiteral("vases"),
+        const QString &decoratorId = QStringLiteral("none"),
         double opacity = 0.85,
         bool flipH = false,
         bool flipV = false,

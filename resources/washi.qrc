@@ -3,9 +3,11 @@
     <file alias="app_icon.png">../assets/app_icon.png</file>
     <file alias="tray_icon.png">../assets/tray_icon.png</file>
     <file alias="io.github.atrtuun.washi-symbolic.svg">../assets/io.github.atrtuun.washi-symbolic.svg</file>
-    <file alias="note-decorator-1.png">../assets/note-decorator-1.png</file>
-    <file alias="note-decorator-2.png">../assets/note-decorator-2.png</file>
-    <file alias="note-decorator-3.png">../assets/note-decorator-3.png</file>
+    <file alias="sticker-bonsai.png">../assets/sticker-bonsai.png</file>
+    <file alias="sticker-checklist.png">../assets/sticker-checklist.png</file>
+    <file alias="sticker-folder.png">../assets/sticker-folder.png</file>
+    <file alias="sticker-sparkle-jar.png">../assets/sticker-sparkle-jar.png</file>
+    <file alias="sticker-megaphone-cat.png">../assets/sticker-megaphone-cat.png</file>
   </qresource>
   <qresource prefix="/washi/assets/icons">
     <file alias="alert-triangle.svg">../assets/icons/alert-triangle.svg</file>

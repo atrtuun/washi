@@ -1477,7 +1477,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent) {
     layout->addSpacing(24);
 
     auto *meta = new theme::ThemedLabel(
-        QStringLiteral("\u00A9 2026 Aung Thura Tun \u00B7 License: GPL-3.0-or-later"),
+        QStringLiteral("\u00A9 2026-2027 Aung Thura Tun \u00B7 License: GPL-3.0-or-later"),
         theme::ThemedLabel::Role::Secondary,
         9.5,
         false,

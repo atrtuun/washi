@@ -13,6 +13,7 @@
 #include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
+#include <QHideEvent>
 #include <QHoverEvent>
 #include <QKeySequence>
 #include <QMetaObject>
@@ -23,6 +24,7 @@
 #include <QScreen>
 #include <QStyle>
 #include <QStyleOptionMenuItem>
+#include <QStyleOptionSlider>
 #include <QTextEdit>
 #include <QWindow>
 
@@ -261,11 +263,167 @@ const QString &sliderQss() {
         "}\n"
         "QSlider[%1=\"true\"]::handle:horizontal:focus:hover {\n"
         "    border-color: %3;\n"
+        "}\n"
+        "QSlider::groove:horizontal:disabled,\n"
+        "QSlider::add-page:horizontal:disabled {\n"
+        "    background: #333333;\n"
+        "}\n"
+        "QSlider::sub-page:horizontal:disabled {\n"
+        "    background: #4a4a4a;\n"
+        "}\n"
+        "QSlider::handle:horizontal:disabled {\n"
+        "    background: #757575;\n"
+        "    border: 1px solid #2b2b2b;\n"
         "}\n")
                                     .arg(QLatin1String(focus_ring::kKeyboardFocusProperty),
                                          QLatin1String(theme::kFocusRingColor),
                                          QLatin1String(theme::kFocusRingHoverColor));
     return kQss;
+}
+
+// ---- WashiSlider ----
+
+WashiSlider::WashiSlider(QWidget *parent) : QSlider(parent) {
+    init();
+}
+
+WashiSlider::WashiSlider(Qt::Orientation orientation, QWidget *parent)
+    : QSlider(orientation, parent) {
+    init();
+}
+
+void WashiSlider::init() {
+    setCursor(Qt::PointingHandCursor);
+    setStyleSheet(sliderQss());
+}
+
+void WashiSlider::initStyleOption(QStyleOptionSlider *option) const {
+    QSlider::initStyleOption(option);
+    if (option && m_dragging) {
+        option->activeSubControls = QStyle::SC_SliderHandle;
+        option->state |= QStyle::State_Sunken;
+    }
+}
+
+int WashiSlider::pixelPosToRangeValue(int pos) const {
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    const QRect gr = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
+    const QRect sr = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+
+    int sliderMin = 0;
+    int sliderMax = 0;
+    if (orientation() == Qt::Horizontal) {
+        const int sliderLength = sr.width();
+        sliderMin = gr.x();
+        sliderMax = gr.right() - sliderLength + 1;
+    } else {
+        const int sliderLength = sr.height();
+        sliderMin = gr.y();
+        sliderMax = gr.bottom() - sliderLength + 1;
+    }
+
+    const int span = sliderMax - sliderMin;
+    if (span <= 0) {
+        return minimum();
+    }
+    return QStyle::sliderValueFromPosition(
+        minimum(), maximum(), pos - sliderMin, span, opt.upsideDown);
+}
+
+void WashiSlider::mousePressEvent(QMouseEvent *event) {
+    if (event->button() != Qt::LeftButton) {
+        QSlider::mousePressEvent(event);
+        return;
+    }
+    if (minimum() >= maximum()) {
+        event->accept();
+        return;
+    }
+
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    const QRect sr = style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
+    const QPoint pos = event->position().toPoint();
+    const bool horizontal = (orientation() == Qt::Horizontal);
+    const bool onHandle =
+        sr.isValid() &&
+        (horizontal ? (pos.x() >= sr.left() && pos.x() <= sr.right())
+                    : (pos.y() >= sr.top() && pos.y() <= sr.bottom()));
+    const int axisPos = horizontal ? pos.x() : pos.y();
+
+    m_dragging = true;
+    if (onHandle) {
+        m_clickOffset = axisPos - (horizontal ? sr.left() : sr.top());
+        setSliderDown(true);
+    } else {
+        const QPoint centerOffset = sr.isValid() ? (sr.center() - sr.topLeft()) : QPoint(0, 0);
+        m_clickOffset = horizontal ? centerOffset.x() : centerOffset.y();
+        setSliderDown(true);
+        setSliderPosition(pixelPosToRangeValue(axisPos - m_clickOffset));
+    }
+    update();
+    event->accept();
+}
+
+void WashiSlider::mouseMoveEvent(QMouseEvent *event) {
+    if (m_dragging) {
+        if (!(event->buttons() & Qt::LeftButton)) {
+            cancelDrag();
+            event->accept();
+            return;
+        }
+        const QPoint pos = event->position().toPoint();
+        const int axisPos = (orientation() == Qt::Horizontal) ? pos.x() : pos.y();
+        setSliderPosition(pixelPosToRangeValue(axisPos - m_clickOffset));
+        event->accept();
+        return;
+    }
+    QSlider::mouseMoveEvent(event);
+}
+
+void WashiSlider::mouseReleaseEvent(QMouseEvent *event) {
+    if (m_dragging && event->button() == Qt::LeftButton) {
+        m_dragging = false;
+        m_clickOffset = 0;
+        setSliderDown(false);
+        if (rect().contains(event->position().toPoint())) {
+            QHoverEvent hoverEvt(
+                QEvent::HoverMove,
+                event->position(),
+                event->globalPosition(),
+                event->position());
+            QSlider::event(&hoverEvt);
+        }
+        update();
+        event->accept();
+        return;
+    }
+    QSlider::mouseReleaseEvent(event);
+}
+
+void WashiSlider::changeEvent(QEvent *event) {
+    QSlider::changeEvent(event);
+    if (event && event->type() == QEvent::EnabledChange && !isEnabled()) {
+        cancelDrag();
+    }
+}
+
+void WashiSlider::hideEvent(QHideEvent *event) {
+    cancelDrag();
+    QSlider::hideEvent(event);
+}
+
+void WashiSlider::cancelDrag() {
+    if (!m_dragging && !isSliderDown()) {
+        return;
+    }
+    m_dragging = false;
+    m_clickOffset = 0;
+    if (isSliderDown()) {
+        setSliderDown(false);
+    }
+    update();
 }
 
 // ---- DprPixmapLabel ----
@@ -773,6 +931,16 @@ void WashiMenu::paintEvent(QPaintEvent *event) {
 
         paintRightAdornment(painter, r, action, shortcut, enabled, isActive);
     }
+
+    painter.setClipping(false);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(
+        QColor(QLatin1String(theme::kMenuBorderColor)),
+        theme::kWindowHairlineWidthPx));
+    const double half = theme::kWindowHairlineWidthPx * 0.5;
+    const double r = std::max(0.0, static_cast<double>(config::kCornerRadiusPx) - half);
+    painter.drawRoundedRect(
+        QRectF(rect()).adjusted(half, half, -half, -half), r, r);
 }
 
 WashiMenu *buildStandardTextMenu(QWidget *widget, const QPoint *pos) {
@@ -954,6 +1122,71 @@ void ResizeCornerHint::paintEvent(QPaintEvent *event) {
     }
     QPainter p(this);
     paintResizeCornerArc(p, QRectF(rect()), m_color, opacity);
+}
+
+// ---- RoundedHairlineOverlay ----
+
+RoundedHairlineOverlay::RoundedHairlineOverlay(
+    QWidget *target,
+    double radius,
+    const QColor &color,
+    QWidget *parent)
+    : QWidget(parent ? parent : target),
+      m_target(target),
+      m_radius(radius),
+      m_color(color) {
+    setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_NoSystemBackground, true);
+    setFocusPolicy(Qt::NoFocus);
+    if (m_target) {
+        m_target->installEventFilter(this);
+        syncToTarget();
+    }
+}
+
+void RoundedHairlineOverlay::setColor(const QColor &color) {
+    if (m_color == color) {
+        return;
+    }
+    m_color = color;
+    update();
+}
+
+void RoundedHairlineOverlay::syncToTarget() {
+    if (!m_target) {
+        return;
+    }
+    const QRect geo =
+        (parentWidget() == m_target.data()) ? m_target->rect() : m_target->geometry();
+    if (geometry() != geo) {
+        setGeometry(geo);
+    }
+    raise();
+}
+
+bool RoundedHairlineOverlay::eventFilter(QObject *obj, QEvent *event) {
+    if (obj == m_target.data() &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::Move ||
+         event->type() == QEvent::Show)) {
+        syncToTarget();
+    }
+    return QWidget::eventFilter(obj, event);
+}
+
+void RoundedHairlineOverlay::paintEvent(QPaintEvent *event) {
+    Q_UNUSED(event);
+    if (!m_color.isValid() || m_color.alpha() == 0 || width() <= 1 || height() <= 1) {
+        return;
+    }
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(m_color, theme::kWindowHairlineWidthPx));
+    const double half = theme::kWindowHairlineWidthPx * 0.5;
+    const double r = std::max(0.0, m_radius - half);
+    painter.drawRoundedRect(
+        QRectF(rect()).adjusted(half, half, -half, -half), r, r);
 }
 
 }  // namespace washi::widgets

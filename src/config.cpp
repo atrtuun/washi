@@ -69,10 +69,12 @@ const QStringList &validDecoratorAnchors() {
 
 const QList<DecoratorPreset> &decoratorPresets() {
     static const QList<DecoratorPreset> kPresets = {
-        {QStringLiteral("vases"),  QStringLiteral("Flower Vases"), QStringLiteral("note-decorator-1.png")},
-        {QStringLiteral("autumn"), QStringLiteral("Autumn Tree"),  QStringLiteral("note-decorator-2.png")},
-        {QStringLiteral("lamp"),   QStringLiteral("Street Lamp"),  QStringLiteral("note-decorator-3.png")},
-        {QStringLiteral("none"),   QStringLiteral("Off"),          QString()},
+        {QStringLiteral("bonsai"),        QStringLiteral("Bonsai & Tea"),   QStringLiteral("sticker-bonsai.png")},
+        {QStringLiteral("checklist"),     QStringLiteral("Desk Checklist"), QStringLiteral("sticker-checklist.png")},
+        {QStringLiteral("folder"),        QStringLiteral("Folder & Ruler"), QStringLiteral("sticker-folder.png")},
+        {QStringLiteral("sparkle_jar"),   QStringLiteral("Sparkle Jar"),    QStringLiteral("sticker-sparkle-jar.png")},
+        {QStringLiteral("megaphone_cat"), QStringLiteral("Megaphone Cat"),  QStringLiteral("sticker-megaphone-cat.png")},
+        {QStringLiteral("none"),          QStringLiteral("Off"),            QString()},
     };
     return kPresets;
 }
@@ -138,14 +140,20 @@ QString normalizeDecoratorId(const QString &val) {
         return QStringLiteral("none");
     }
     if (val == QLatin1String("1") || val == QLatin1String("true") ||
-        val == QLatin1String("True") || val == QLatin1String("vases")) {
-        return QStringLiteral("vases");
+        val == QLatin1String("True")) {
+        return QStringLiteral("bonsai");
     }
-    if (val == QLatin1String("2") || val == QLatin1String("autumn")) {
-        return QStringLiteral("autumn");
+    if (val == QLatin1String("2")) {
+        return QStringLiteral("checklist");
     }
-    if (val == QLatin1String("3") || val == QLatin1String("lamp")) {
-        return QStringLiteral("lamp");
+    if (val == QLatin1String("3")) {
+        return QStringLiteral("folder");
+    }
+    if (val == QLatin1String("4")) {
+        return QStringLiteral("sparkle_jar");
+    }
+    if (val == QLatin1String("5")) {
+        return QStringLiteral("megaphone_cat");
     }
     return val;
 }

@@ -27,7 +27,7 @@ private slots:
         rec1.title = QStringLiteral("First Note");
         rec1.lastEdited = QStringLiteral("2026-12-21T10:00:00+00:00");
         rec1.pinned = true;
-        rec1.decorated = QStringLiteral("autumn");
+        rec1.decorated = QStringLiteral("checklist");
         rec1.decoratorSize = 0.42;
         rec1.decoratorOpacity = 0.75;
         rec1.decoratorAnchor = QStringLiteral("top_left");
@@ -52,7 +52,7 @@ private slots:
         QCOMPARE(loaded1->geometry, rec1.geometry);
         QCOMPARE(loaded1->title.value_or(QString()), QStringLiteral("First Note"));
         QCOMPARE(loaded1->pinned, true);
-        QCOMPARE(loaded1->decorated, QStringLiteral("autumn"));
+        QCOMPARE(loaded1->decorated, QStringLiteral("checklist"));
         QVERIFY(qAbs(loaded1->decoratorSize - 0.42) < 1e-6);
         QCOMPARE(loaded1->decoratorFlipH, true);
         QCOMPARE(loaded1->expandedWidth, 440);
@@ -65,6 +65,7 @@ private slots:
         const auto loaded2 = db.getNote(QStringLiteral("note-2"));
         QVERIFY(loaded2.has_value());
         QCOMPARE(loaded2->isOpen, false);
+        QCOMPARE(loaded2->decorated, QStringLiteral("none"));
 
         const auto openNotes = db.getAllNotes(std::nullopt, true);
         QCOMPARE(openNotes.size(), 1);

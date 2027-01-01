@@ -11,6 +11,7 @@
 #include "shadow.h"
 #include "storage.h"
 #include "text_edit.h"
+#include "theme.h"
 #include "utils.h"
 #include "widgets.h"
 #include "xwm.h"
@@ -219,7 +220,7 @@ QString normalizeDecorator(const QString &val) {
         return QStringLiteral("none");
     }
     const QString norm = decorators::normalizeDecoratorId(val);
-    if (norm.startsWith(QLatin1String(decorators::kCustomPrefix)) &&
+    if (norm != QLatin1String("none") &&
         decorators::getDecoratorImagePath(norm).isEmpty()) {
         return QStringLiteral("none");
     }
@@ -1096,6 +1097,17 @@ bool StickyNote::refreshForDisplayScale(bool force) {
         }
     }
 
+    if (noteRefreshed && !m_isCollapsed && isVisible() &&
+        !m_decoratorPicker.isNull() && m_decoratorPicker->isVisible()) {
+        if (QWindow *pickerWin = m_decoratorPicker->windowHandle()) {
+            if (QWindow *noteWin = windowHandle()) {
+                pickerWin->setTransientParent(noteWin);
+            }
+        }
+        xwm::setAlwaysOnTop(m_decoratorPicker.data(), effectiveNoteAbove());
+        m_decoratorPicker->raise();
+    }
+
     if (wasActive && !m_isCollapsed && isVisible()) {
         raise();
         activateWindow();
@@ -1207,6 +1219,12 @@ void StickyNote::attachDecoratorPicker(QWidget *picker) {
     if (!picker) {
         return;
     }
+    if (m_decoratorPicker.data() == picker) {
+        return;
+    }
+    if (!m_decoratorPicker.isNull()) {
+        closeDecoratorPicker();
+    }
     picker->adjustSize();
     const QPoint bgPos = m_bgWidget ? m_bgWidget->mapToGlobal(QPoint(0, 0)) : mapToGlobal(QPoint(0, 0));
     const QSize bgSize = m_bgWidget ? m_bgWidget->size() : size();
@@ -1226,10 +1244,34 @@ void StickyNote::attachDecoratorPicker(QWidget *picker) {
 
     const QRect pickerRect = decoratorPickerRect(noteVis, picker->size(), screenGeo, circleVis);
     m_decoratorPicker = picker;
-    connect(picker, &QObject::destroyed, this, &StickyNote::onDecoratorPickerDismissed, Qt::UniqueConnection);
-    picker->show();
+    m_decoratorPickerActive = true;
+    if (picker->metaObject()->indexOfSlot("setOwnerNote(washi::StickyNote*)") >= 0) {
+        QMetaObject::invokeMethod(
+            picker,
+            "setOwnerNote",
+            Qt::DirectConnection,
+            Q_ARG(washi::StickyNote *, this));
+    }
     picker->move(pickerRect.topLeft());
+    xwm::prepareWindowForMap(
+        picker,
+        xwm::MapPrepareOptions{
+            .above = effectiveNoteAbove(),
+            .skipTaskbar = true,
+            .markPosition = true,
+        });
+    if (QWindow *pickerWin = picker->windowHandle()) {
+        if (QWindow *noteWin = windowHandle()) {
+            pickerWin->setTransientParent(noteWin);
+        }
+    }
+    connect(picker, &QObject::destroyed, this, &StickyNote::onDecoratorPickerDismissed, Qt::UniqueConnection);
+    if (!m_isFocused && !m_isCollapsed) {
+        setBarsFocused(true);
+    }
+    picker->show();
     picker->raise();
+    picker->activateWindow();
 }
 
 void StickyNote::openFindBar() {
@@ -1401,7 +1443,7 @@ void StickyNote::onDecoratorChanged(const QString &decType) {
 void StickyNote::toggleDecorator(bool enabled) {
     if (enabled) {
         if (!isDecorated()) {
-            m_decoratorType = QString::fromLatin1(config::kDefaultDecorator);
+            m_decoratorType = QString::fromLatin1(decorators::kDefaultDecoratorId);
             m_decoratorFlipH = false;
             m_decoratorFlipV = false;
         }
@@ -1444,6 +1486,9 @@ bool StickyNote::event(QEvent *event) {
 void StickyNote::showEvent(QShowEvent *event) {
     QWidget::showEvent(event);
     ensureExpandedUi();
+    if (m_borderOverlay) {
+        m_borderOverlay->syncToTarget();
+    }
     m_lastDpr = std::round(std::max(1.0, devicePixelRatioF()) * 1000.0) / 1000.0;
     m_hasLastDpr = true;
     connectFocusTracking();
@@ -1512,6 +1557,7 @@ void StickyNote::changeEvent(QEvent *event) {
         if (!m_isCollapsed && !m_isTransitioning) {
             if (isMinimized()) {
                 m_blurCollapseTimer->stop();
+                closeDecoratorPicker();
                 if (auto *cw = liveCircleWindow()) {
                     cw->hideFromNote();
                 }
@@ -1543,7 +1589,7 @@ void StickyNote::changeEvent(QEvent *event) {
             m_activatedByClick = false;
             if (willAutoCollapseOnBlur()) {
                 scheduleBlurCollapse();
-            } else if (m_optionsPanel.isNull() || !m_optionsPanel->isVisible()) {
+            } else if (!hasVisibleInspectorOrMenu()) {
                 setBarsFocused(false);
             }
         }
@@ -1571,6 +1617,7 @@ void StickyNote::hideEvent(QHideEvent *event) {
         m_resizeHint->setHovered(false);
     }
     if (!m_isCollapsed && !m_isTransitioning) {
+        closeDecoratorPicker();
         if (auto *cw = liveCircleWindow()) {
             m_initialCirclePrepared = false;
             cw->hideFromNote();
@@ -1753,7 +1800,13 @@ void StickyNote::moveEvent(QMoveEvent *event) {
     markDirty();
     if (!m_decoratorPicker.isNull() && m_decoratorPicker->isVisible() && !event->oldPos().isNull()) {
         const QPoint delta = event->pos() - event->oldPos();
-        m_decoratorPicker->move(m_decoratorPicker->pos() + delta);
+        const QRect target(m_decoratorPicker->pos() + delta, m_decoratorPicker->size());
+        QScreen *scr = utils::screenForRect(target, screen());
+        const QRect avail =
+            scr ? utils::availableScreenGeometry(scr) : availableRectAt(target.center());
+        const QRect clamped =
+            (avail.isValid() && !avail.isEmpty()) ? utils::clampRectToAvailable(target, avail) : target;
+        m_decoratorPicker->move(clamped.topLeft());
     }
 }
 
@@ -1773,6 +1826,9 @@ void StickyNote::resizeEvent(QResizeEvent *event) {
     syncFormatBarVisibility();
     updateDecoratorGeometry();
     updateResizeHintGeometry();
+    if (m_borderOverlay) {
+        m_borderOverlay->syncToTarget();
+    }
     if (m_sizeUnlocked) {
         m_relockTimer->start();
     }
@@ -1840,8 +1896,7 @@ void StickyNote::autosaveTick() {
 
 void StickyNote::maybeAutoCollapseOnBlur() {
     if (!shouldAutoCollapseOnBlur()) {
-        if (!m_isCollapsed && isVisible() && !isActiveWindow() &&
-            (m_optionsPanel.isNull() || !m_optionsPanel->isVisible())) {
+        if (!m_isCollapsed && isVisible() && !isActiveWindow() && !hasVisibleInspectorOrMenu()) {
             setBarsFocused(false);
         }
         return;
@@ -1901,6 +1956,9 @@ void StickyNote::onPinToggled(bool pinned) {
         xwm::setAlwaysOnTop(cw, effectiveCircleAbove());
     }
     xwm::setAlwaysOnTop(this, effectiveNoteAbove());
+    if (!m_decoratorPicker.isNull() && m_decoratorPicker->isVisible()) {
+        xwm::setAlwaysOnTop(m_decoratorPicker.data(), effectiveNoteAbove());
+    }
     syncCircleVisibility(false);
     refreshPinTooltip();
     markDirty(false);
@@ -1963,11 +2021,11 @@ void StickyNote::showOptionsPanel() {
 }
 
 void StickyNote::showDecoratorPicker() {
+    closeOptionsPanel();
     if (!m_decoratorPicker.isNull()) {
         closeDecoratorPicker();
         return;
     }
-    closeOptionsPanel();
 
     DecoratorPickerFactory factory;
     {
@@ -2011,15 +2069,55 @@ void StickyNote::onPanelDismissed(note_widgets::OptionsPanel *panel) {
 }
 
 void StickyNote::onDecoratorPickerDismissed() {
+    if (!m_decoratorPickerActive) {
+        return;
+    }
+    m_decoratorPickerActive = false;
     m_decoratorPicker.clear();
+    if (m_isBeingDeleted || m_isClosing || m_isCollapsed || !isVisible() || isMinimized()) {
+        return;
+    }
     if (!isActiveWindow()) {
-        scheduleBlurCollapse();
+        if (willAutoCollapseOnBlur()) {
+            scheduleBlurCollapse();
+        } else {
+            setBarsFocused(false);
+        }
+    }
+}
+
+void StickyNote::onDecoratorPickerClosed(QWidget *picker, bool restoreFocus) {
+    if (!m_decoratorPickerActive || !picker ||
+        (!m_decoratorPicker.isNull() && m_decoratorPicker.data() != picker)) {
+        return;
+    }
+    m_decoratorPickerActive = false;
+    m_decoratorPicker.clear();
+    if (m_isBeingDeleted || m_isClosing || m_isCollapsed || !isVisible() || isMinimized()) {
+        return;
+    }
+    if (restoreFocus) {
+        m_blurCollapseTimer->stop();
+        m_circleHideTimer->stop();
+        m_activatedByClick = true;
+        setBarsFocused(true);
+        raiseExpandedPair();
+        activateWindow();
+        return;
+    }
+    if (!isActiveWindow()) {
+        if (willAutoCollapseOnBlur()) {
+            scheduleBlurCollapse();
+        } else {
+            setBarsFocused(false);
+        }
     }
 }
 
 void StickyNote::changeTheme(const QString &themeName) {
     m_themeName = themeName;
     applyTheme(utils::getTheme(themeName));
+    emit themeChanged(m_themeName);
     closeOptionsPanel();
     markDirty(false);
     save();
@@ -2423,6 +2521,13 @@ void StickyNote::setupUi() {
 
     m_resizeHint = new widgets::ResizeCornerHint(m_bgWidget);
     updateResizeHintGeometry();
+
+    m_borderOverlay = new widgets::RoundedHairlineOverlay(
+        m_bgWidget,
+        config::kCornerRadiusPx,
+        QColor(),
+        this);
+    m_borderOverlay->setObjectName(QStringLiteral("noteBorderOverlay"));
 }
 
 void StickyNote::setupShortcuts() {
@@ -2486,7 +2591,7 @@ void StickyNote::setupAutosave() {
 
 void StickyNote::attachChildFilters(const QList<QWidget *> &widgets) {
     for (QWidget *child : widgets) {
-        if (!child) {
+        if (!child || child == m_borderOverlay) {
             continue;
         }
         child->setMouseTracking(true);
@@ -2512,6 +2617,9 @@ void StickyNote::applyTheme(const config::NoteTheme &theme) {
     const NoteThemeTokens &tok = noteThemeTokens(theme.bg, theme.title, theme.text);
     if (m_bgWidget && m_bgWidget->styleSheet() != tok.bgQss) {
         m_bgWidget->setStyleSheet(tok.bgQss);
+    }
+    if (m_borderOverlay) {
+        m_borderOverlay->setColor(theme::noteHairlineColor(tok.isDark));
     }
     if (m_resizeHint) {
         m_resizeHint->setColor(tok.isDark ? QColor(255, 255, 255) : QColor(0, 0, 0));
@@ -2697,8 +2805,14 @@ void StickyNote::updateDecoratorGeometry() {
         return;
     }
 
-    const int maxBoxW = std::max(40, static_cast<int>(m_bgWidget->width() * m_decoratorSize));
-    const int maxBoxH = std::max(40, static_cast<int>(m_bgWidget->height() * m_decoratorSize));
+    constexpr int margin = config::kDecoratorEdgeMarginPx;
+    const int bgW = m_bgWidget->width();
+    const int bgH = m_bgWidget->height();
+    const int availW = std::max(20, bgW - 2 * margin);
+    const int availH = std::max(20, bgH - 2 * margin);
+
+    const int maxBoxW = std::min(availW, std::max(40, static_cast<int>(bgW * m_decoratorSize)));
+    const int maxBoxH = std::min(availH, std::max(40, static_cast<int>(bgH * m_decoratorSize)));
 
     double ar = m_decorator->aspectRatio();
     if (ar <= 0.0) {
@@ -2714,32 +2828,31 @@ void StickyNote::updateDecoratorGeometry() {
         h = maxBoxH;
         w = std::max(20, static_cast<int>(std::lround(h * ar)));
     }
-    w = std::min(w, std::max(20, m_bgWidget->width()));
-    h = std::min(h, std::max(20, m_bgWidget->height()));
+    w = std::min(w, availW);
+    h = std::min(h, availH);
 
-    const int bottomAvail = m_bgWidget->height();
     const QString &a = m_decoratorAnchor;
 
     int x = 0;
     if (a == QLatin1String("top_left") || a == QLatin1String("middle_left") ||
         a == QLatin1String("bottom_left")) {
-        x = 0;
+        x = std::min(margin, std::max(0, bgW - w));
     } else if (a == QLatin1String("top_center") || a == QLatin1String("center") ||
                a == QLatin1String("bottom_center")) {
-        x = std::max(0, (m_bgWidget->width() - w) / 2);
+        x = std::max(0, (bgW - w) / 2);
     } else {
-        x = std::max(0, m_bgWidget->width() - w);
+        x = std::max(0, bgW - w - margin);
     }
 
     int y = 0;
     if (a == QLatin1String("top_left") || a == QLatin1String("top_center") ||
         a == QLatin1String("top_right")) {
-        y = 0;
+        y = std::min(margin, std::max(0, bgH - h));
     } else if (a == QLatin1String("middle_left") || a == QLatin1String("center") ||
                a == QLatin1String("middle_right")) {
-        y = std::max(0, (bottomAvail - h) / 2);
+        y = std::max(0, (bgH - h) / 2);
     } else {
-        y = std::max(0, bottomAvail - h);
+        y = std::max(0, bgH - h - margin);
     }
 
     const QRect targetGeo(x, y, w, h);
@@ -2833,6 +2946,9 @@ void StickyNote::syncWmAboveState() {
     m_initialCirclePrepared = false;
     if (!m_isCollapsed && isVisible()) {
         xwm::setAlwaysOnTop(this, effectiveNoteAbove());
+        if (!m_decoratorPicker.isNull() && m_decoratorPicker->isVisible()) {
+            xwm::setAlwaysOnTop(m_decoratorPicker.data(), effectiveNoteAbove());
+        }
     }
     if (auto *cw = liveCircleWindow(); cw && cw->isVisible()) {
         xwm::setAlwaysOnTop(cw, effectiveCircleAbove());
@@ -2903,6 +3019,9 @@ void StickyNote::raiseExpandedPair() {
     raise();
     if (auto *cw = liveCircleWindow(); cw && cw->isVisible()) {
         cw->raise();
+    }
+    if (!m_decoratorPicker.isNull() && m_decoratorPicker->isVisible()) {
+        m_decoratorPicker->raise();
     }
 }
 
@@ -3309,6 +3428,11 @@ bool StickyNote::isCircleInteractionActive() const {
     return false;
 }
 
+bool StickyNote::hasVisibleInspectorOrMenu() const {
+    return (!m_optionsPanel.isNull() && m_optionsPanel->isVisible()) ||
+           (!m_decoratorPicker.isNull() && m_decoratorPicker->isVisible());
+}
+
 bool StickyNote::isFocusWithinNoteFamily() const {
     if (isActiveWindow()) {
         return true;
@@ -3338,7 +3462,7 @@ bool StickyNote::isFocusWithinNoteFamily() const {
 }
 
 bool StickyNote::isActivelyResizingOrMoving() const {
-    if (m_isResizing || m_isDragging || m_systemMoveActive) {
+    if (m_isResizing || m_dragPending || m_isDragging || m_systemMoveActive) {
         return true;
     }
     if (m_sizeUnlocked) {
@@ -3437,6 +3561,7 @@ void StickyNote::applyRestoredGeometry(const QByteArray &geo) {
 }
 
 void StickyNote::closeDecoratorPicker() {
+    m_decoratorPickerActive = false;
     if (!m_decoratorPicker.isNull()) {
         QWidget *old = m_decoratorPicker.data();
         m_decoratorPicker.clear();

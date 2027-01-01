@@ -21,7 +21,7 @@ struct NoteRecord {
     std::optional<QString> title;
     std::optional<QString> lastEdited;
     bool pinned = false;
-    QString decorated = QStringLiteral("vases");
+    QString decorated = QStringLiteral("none");
     double decoratorSize = 0.35;
     double decoratorOpacity = 0.85;
     QString decoratorAnchor = QStringLiteral("bottom_right");

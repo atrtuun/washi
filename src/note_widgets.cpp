@@ -521,10 +521,15 @@ void OptionsPanel::setupUi() {
     m_keepOnDesktopBtn->setVisible(m_showKeepOnDesktop);
     mainLayout->addWidget(m_keepOnDesktopBtn);
 
-    m_decoratorBtn = new QPushButton(this);
+    m_decoratorBtn = new QPushButton(QStringLiteral("Decorate"), this);
+    const auto [decIcon, decIconSz] = iconWithTextGap(
+        utils::createImageIcon(QString::fromLatin1(theme::kMenuTextColor), iconPx),
+        iconPx);
+    m_decoratorBtn->setIcon(decIcon);
+    m_decoratorBtn->setIconSize(decIconSz);
     m_decoratorBtn->setCursor(Qt::PointingHandCursor);
     m_decoratorBtn->setFocusPolicy(Qt::NoFocus);
-    m_decoratorBtn->setToolTip(QStringLiteral("Toggle cute decoration sticker on this note"));
+    m_decoratorBtn->setToolTip(QStringLiteral("Open decoration settings"));
     m_decoratorBtn->setStyleSheet(QStringLiteral(
                                       "QPushButton {\n"
                                       "    background-color: transparent;\n"
@@ -549,7 +554,6 @@ void OptionsPanel::setupUi() {
                                            QLatin1String(theme::kMenuHoverColor),
                                            QLatin1String(theme::kMenuPressedColor))
                                       .arg(config::kCornerRadiusPx));
-    refreshDecoratorBtn();
     connect(
         m_decoratorBtn,
         &QPushButton::clicked,
@@ -558,57 +562,35 @@ void OptionsPanel::setupUi() {
     mainLayout->addWidget(m_decoratorBtn);
 
     setFixedWidth(230);
+    adjustSize();
+
+    m_borderOverlay = new widgets::RoundedHairlineOverlay(
+        this,
+        config::kCornerRadiusPx,
+        QColor(QLatin1String(theme::kMenuBorderColor)),
+        this);
+    m_borderOverlay->setObjectName(QStringLiteral("optionsPanelBorderOverlay"));
 }
 
 void OptionsPanel::setDecoratorType(const QString &decoratorType) {
     m_decoratorType = decoratorType;
-    refreshDecoratorBtn();
-}
-
-void OptionsPanel::refreshDecoratorBtn() {
-    QString text;
-    if (m_decoratorType == QLatin1String("vases")) {
-        text = QStringLiteral("Decorate: Vases");
-    } else if (m_decoratorType == QLatin1String("autumn")) {
-        text = QStringLiteral("Decorate: Autumn");
-    } else if (m_decoratorType == QLatin1String("lamp")) {
-        text = QStringLiteral("Decorate: Street Lamp");
-    } else if (m_decoratorType == QLatin1String("none")) {
-        text = QStringLiteral("Decorate: Off");
-    } else if (m_decoratorType.startsWith(QLatin1String("custom:"))) {
-        text = QStringLiteral("Decorate: Custom");
-    } else {
-        text = QStringLiteral("Decorate...");
-    }
-    m_decoratorBtn->setText(text);
-
-    constexpr int iconPx = theme::kMenuIconPx;
-    const QIcon rawIcon =
-        (m_decoratorType == QLatin1String("none"))
-            ? utils::createControlIcon(
-                  QStringLiteral("photo-off"),
-                  QString::fromLatin1(theme::kMenuTextColor),
-                  iconPx)
-            : utils::createImageIcon(QString::fromLatin1(theme::kMenuTextColor), iconPx);
-    const auto [icon, iconSz] = iconWithTextGap(rawIcon, iconPx);
-    m_decoratorBtn->setIcon(icon);
-    m_decoratorBtn->setIconSize(iconSz);
 }
 
 QString OptionsPanel::cycleDecorator() {
-    static const QStringList cycle = {
-        QStringLiteral("vases"),
-        QStringLiteral("autumn"),
-        QStringLiteral("lamp"),
-        QStringLiteral("none"),
-    };
-    int idx = cycle.indexOf(m_decoratorType);
-    if (idx < 0) {
-        idx = 0;
+    static const QStringList cycle = []() {
+        QStringList ids;
+        for (const auto &preset : config::decoratorPresets()) {
+            ids.append(preset.id);
+        }
+        return ids;
+    }();
+    if (cycle.isEmpty()) {
+        return QStringLiteral("none");
     }
-    const QString nextType = cycle.at((idx + 1) % cycle.size());
+    const int idx = cycle.indexOf(m_decoratorType);
+    const QString nextType =
+        (idx < 0) ? cycle.first() : cycle.at((idx + 1) % cycle.size());
     m_decoratorType = nextType;
-    refreshDecoratorBtn();
     emit decoratorChanged(nextType);
     emit decoratorToggled(nextType != QLatin1String("none"));
     return nextType;

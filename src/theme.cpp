@@ -81,6 +81,11 @@ bool isDarkPalette(const QPalette &palette) {
     return palette.color(QPalette::Window).lightness() < 128;
 }
 
+QColor noteHairlineColor(bool isDark) {
+    return isDark ? QColor(255, 255, 255, kNoteDarkHairlineAlpha)
+                  : QColor(0, 0, 0, kNoteLightHairlineAlpha);
+}
+
 QPalette install(QGuiApplication &app) {
     const QPalette palette = darkPalette();
     if (app.palette() != palette) {

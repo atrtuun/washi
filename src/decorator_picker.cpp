@@ -5,28 +5,35 @@
 #include "focus_ring.h"
 #include "note_decorator.h"
 #include "note_widgets.h"
+#include "note_window.h"
 #include "qt_compat.h"
 #include "storage.h"
 #include "theme.h"
 #include "utils.h"
 #include "widgets.h"
 
+#include <QApplication>
+#include <QButtonGroup>
 #include <QCloseEvent>
 #include <QColor>
 #include <QCursor>
 #include <QDir>
+#include <QDynamicPropertyChangeEvent>
 #include <QEnterEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFocusEvent>
 #include <QFont>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QImage>
 #include <QKeyEvent>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QMouseEvent>
+#include <QMoveEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QPen>
@@ -61,6 +68,12 @@ constexpr const char *kControlBgPressed = "#303030";
 constexpr const char *kControlBorder = "#4a4a4a";
 constexpr const char *kControlBorderHover = "#666666";
 constexpr const char *kControlText = "#f2f2f2";
+constexpr const char *kControlDisabledBg = "#2f2f2f";
+constexpr const char *kControlDisabledBorder = "#3c3c3c";
+constexpr const char *kControlDisabledText = "#757575";
+constexpr const char *kControlSelectedDisabledBg = "#4a4a4a";
+constexpr const char *kControlSelectedDisabledBorder = "#555555";
+constexpr const char *kControlSelectedDisabledText = "#a4a4a4";
 
 constexpr const char *kThumbDefaultBg = "#f0f0f0";
 constexpr const char *kThumbBorder = "#3c3c3c";
@@ -97,11 +110,20 @@ constexpr const char *kDangerBorder = "#5a3030";
 constexpr const char *kDangerBorderHover = "#943e3e";
 constexpr const char *kDangerBorderPressed = "#ef5350";
 constexpr const char *kDangerText = "#e57373";
+constexpr const char *kDangerDisabledBg = "#2f2f2f";
+constexpr const char *kDangerDisabledBorder = "#3c3c3c";
+constexpr const char *kDangerDisabledText = "#757575";
+// SvgIconEngine renders QIcon::Disabled at 0.40 opacity; #d8d8d8 over #2f2f2f composites to ~#727272.
+constexpr const char *kDangerDisabledIconBase = "#d8d8d8";
 
 constexpr int kRowIconPx = 12;
 constexpr int kRowIconGap = 6;
 constexpr const char *kRowIconColor = "#cccccc";
 constexpr const char *kRowIconActive = "#ffffff";
+
+constexpr int kOutsideDismissSettleMs = 40;
+constexpr int kSystemMoveSettleMs = 250;
+constexpr int kNullFocusGraceMs = 250;
 
 struct AnchorPreset {
     const char *id;
@@ -135,8 +157,13 @@ QLabel *makePaletteLabel(
     font.setWeight(weight);
     lbl->setFont(font);
     QPalette pal = lbl->palette();
-    pal.setColor(QPalette::WindowText, color);
-    pal.setColor(QPalette::Text, color);
+    const QColor disabledColor{QLatin1String(kControlDisabledText)};
+    pal.setColor(QPalette::Active, QPalette::WindowText, color);
+    pal.setColor(QPalette::Inactive, QPalette::WindowText, color);
+    pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledColor);
+    pal.setColor(QPalette::Active, QPalette::Text, color);
+    pal.setColor(QPalette::Inactive, QPalette::Text, color);
+    pal.setColor(QPalette::Disabled, QPalette::Text, disabledColor);
     lbl->setPalette(pal);
     return lbl;
 }
@@ -207,6 +234,14 @@ QString controlButtonQss(
     const QString fontSizeRule =
         fontSizePt.has_value() ? QStringLiteral("font-size: %1pt;").arg(*fontSizePt, 0, 'f', 1)
                                : QString();
+    const QString disabledBg =
+        selected ? QLatin1String(kControlSelectedDisabledBg) : QLatin1String(kControlDisabledBg);
+    const QString disabledBorder =
+        selected ? QLatin1String(kControlSelectedDisabledBorder)
+                 : QLatin1String(kControlDisabledBorder);
+    const QString disabledText =
+        selected ? QLatin1String(kControlSelectedDisabledText)
+                 : QLatin1String(kControlDisabledText);
 
     return QStringLiteral(
                "%1 {"
@@ -236,12 +271,97 @@ QString controlButtonQss(
                "%1[%12=\"true\"]:focus:hover {"
                "  border-color: %15;"
                "}")
-        .arg(selector, idleBg, idleText, idleBorder)
-        .arg(radius)
-        .arg(padding, fontSizeRule, hoverBg, hoverBorder, pressedBg, pressedBorder,
-             QLatin1String(focus_ring::kKeyboardFocusProperty), focusBgRule, focusBorder,
-             QLatin1String(theme::kFocusRingHoverColor));
+               .arg(selector, idleBg, idleText, idleBorder)
+               .arg(radius)
+               .arg(padding, fontSizeRule, hoverBg, hoverBorder, pressedBg, pressedBorder,
+                    QLatin1String(focus_ring::kKeyboardFocusProperty), focusBgRule, focusBorder,
+                    QLatin1String(theme::kFocusRingHoverColor)) +
+           QStringLiteral(
+               "%1:disabled {"
+               "  background-color: %2;"
+               "  border-color: %3;"
+               "  color: %4;"
+               "}")
+               .arg(selector, disabledBg, disabledBorder, disabledText);
 }
+
+class AnchorCellButton : public QPushButton {
+public:
+    AnchorCellButton(
+        const QString &text,
+        int row,
+        int col,
+        std::function<void(int)> onNavigate,
+        QWidget *parent = nullptr)
+        : QPushButton(text, parent),
+          m_row(row),
+          m_col(col),
+          m_onNavigate(std::move(onNavigate)) {}
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override {
+        const int key = event->key();
+        if (key == Qt::Key_Left) {
+            const int dCol = (layoutDirection() == Qt::RightToLeft) ? 1 : -1;
+            const int nextCol = std::clamp(m_col + dCol, 0, 2);
+            if (nextCol != m_col && m_onNavigate) {
+                m_onNavigate(m_row * 3 + nextCol);
+            }
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_Right) {
+            const int dCol = (layoutDirection() == Qt::RightToLeft) ? -1 : 1;
+            const int nextCol = std::clamp(m_col + dCol, 0, 2);
+            if (nextCol != m_col && m_onNavigate) {
+                m_onNavigate(m_row * 3 + nextCol);
+            }
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_Up) {
+            const int nextRow = std::clamp(m_row - 1, 0, 2);
+            if (nextRow != m_row && m_onNavigate) {
+                m_onNavigate(nextRow * 3 + m_col);
+            }
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_Down) {
+            const int nextRow = std::clamp(m_row + 1, 0, 2);
+            if (nextRow != m_row && m_onNavigate) {
+                m_onNavigate(nextRow * 3 + m_col);
+            }
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_Home) {
+            if (m_onNavigate) {
+                m_onNavigate(0);
+            }
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_End) {
+            if (m_onNavigate) {
+                m_onNavigate(static_cast<int>(kAnchorPresets.size()) - 1);
+            }
+            event->accept();
+            return;
+        }
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            click();
+            event->accept();
+            return;
+        }
+        QPushButton::keyPressEvent(event);
+    }
+
+private:
+    int m_row = 0;
+    int m_col = 0;
+    std::function<void(int)> m_onNavigate;
+};
 
 }  // namespace
 
@@ -334,6 +454,7 @@ void DecoratorThumbnailCard::setupUi() {
                     QLatin1String(theme::kFocusRingHoverColor)));
         m_delBtn->move(width() - 18, 2);
         m_delBtn->hide();
+        m_delBtn->installEventFilter(this);
         connect(m_delBtn, &QPushButton::clicked, this, [this]() {
             emit deleteRequested(m_decoratorId);
         });
@@ -423,8 +544,38 @@ bool DecoratorThumbnailCard::event(QEvent *event) {
     if (compat::isDevicePixelRatioChangeEvent(event) &&
         (!m_deferThumbnail || m_hasThumbPixmap)) {
         refreshThumbnailPixmap(true);
+    } else if (event && event->type() == QEvent::DynamicPropertyChange) {
+        const auto *propEvent =
+            static_cast<const QDynamicPropertyChangeEvent *>(event);
+        if (propEvent->propertyName() == focus_ring::kKeyboardFocusProperty) {
+            syncDeleteButtonVisibility();
+        }
     }
     return QFrame::event(event);
+}
+
+bool DecoratorThumbnailCard::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == m_delBtn && event) {
+        switch (event->type()) {
+        case QEvent::Enter:
+        case QEvent::Leave:
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+            syncDeleteButtonVisibility();
+            break;
+        case QEvent::DynamicPropertyChange: {
+            const auto *propEvent =
+                static_cast<const QDynamicPropertyChangeEvent *>(event);
+            if (propEvent->propertyName() == focus_ring::kKeyboardFocusProperty) {
+                syncDeleteButtonVisibility();
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    return QFrame::eventFilter(watched, event);
 }
 
 void DecoratorThumbnailCard::showEvent(QShowEvent *event) {
@@ -439,6 +590,27 @@ void DecoratorThumbnailCard::setSelected(bool selected) {
         return;
     }
     m_isSelected = selected;
+    applyStyle();
+}
+
+void DecoratorThumbnailCard::setPreviewBgColor(const QColor &color) {
+    const QColor resolved = color.isValid() ? color : QColor(QLatin1String(kThumbDefaultBg));
+    if (m_previewBgColor == resolved) {
+        return;
+    }
+    m_previewBgColor = resolved;
+    if (m_imgLabel) {
+        const QString fallbackColor =
+            utils::isDarkColor(m_previewBgColor.name())
+                ? QLatin1String(kThumbFallbackTextDarkBg)
+                : QLatin1String(kThumbFallbackTextLightBg);
+        m_imgLabel->setStyleSheet(
+            QStringLiteral(
+                "QLabel#decoratorThumbImage {"
+                "  background: transparent; border: none; color: %1; font-size: 10px;"
+                "}")
+                .arg(fallbackColor));
+    }
     applyStyle();
 }
 
@@ -485,9 +657,10 @@ void DecoratorThumbnailCard::syncDeleteButtonVisibility() {
     if (!m_delBtn) {
         return;
     }
-    const bool visible =
-        underMouse() || hasFocus() || m_delBtn->hasFocus() || m_delBtn->underMouse();
-    m_delBtn->setVisible(visible);
+    const bool hovered = underMouse() || m_delBtn->underMouse();
+    const bool keyboardFocused =
+        focus_ring::isFocusVisible(this) || focus_ring::isFocusVisible(m_delBtn);
+    m_delBtn->setVisible(hovered || keyboardFocused);
 }
 
 void DecoratorThumbnailCard::enterEvent(QEnterEvent *event) {
@@ -533,6 +706,16 @@ void DecoratorThumbnailCard::keyPressEvent(QKeyEvent *event) {
         event->accept();
         return;
     }
+    if (k == Qt::Key_Left) {
+        emit navigateRequested(-1);
+        event->accept();
+        return;
+    }
+    if (k == Qt::Key_Right) {
+        emit navigateRequested(1);
+        event->accept();
+        return;
+    }
     QFrame::keyPressEvent(event);
 }
 
@@ -554,6 +737,46 @@ void HorizontalPreviewScrollArea::wheelEvent(QWheelEvent *event) {
     }
     QScrollArea::wheelEvent(event);
 }
+
+struct DecoratorPickerDialog::ModalChildGuard {
+    explicit ModalChildGuard(DecoratorPickerDialog *dlg) : dialog(dlg) {
+        if (!dialog) {
+            return;
+        }
+        ++dialog->m_modalChildDepth;
+        dialog->m_pendingOutsidePress = false;
+        if (dialog->m_outsideDismissTimer) {
+            dialog->m_outsideDismissTimer->stop();
+        }
+    }
+
+    ~ModalChildGuard() {
+        if (!dialog) {
+            return;
+        }
+        if (dialog->m_modalChildDepth > 0) {
+            --dialog->m_modalChildDepth;
+        }
+        if (dialog->m_modalChildDepth == 0) {
+            dialog->m_pendingOutsidePress = false;
+            if (dialog->m_outsideDismissTimer) {
+                dialog->m_outsideDismissTimer->stop();
+            }
+            dialog->m_suppressNullFocusUntil =
+                std::chrono::steady_clock::now() +
+                std::chrono::milliseconds(kNullFocusGraceMs);
+            if (dialog->isVisible() && !dialog->m_isClosing) {
+                dialog->raise();
+                dialog->activateWindow();
+            }
+        }
+    }
+
+    ModalChildGuard(const ModalChildGuard &) = delete;
+    ModalChildGuard &operator=(const ModalChildGuard &) = delete;
+
+    QPointer<DecoratorPickerDialog> dialog;
+};
 
 // ---- DecoratorPickerDialog ----
 
@@ -718,19 +941,73 @@ DecoratorPickerDialog::DecoratorPickerDialog(
     setWindowTitle(QStringLiteral("Customize Decoration"));
     setAttribute(Qt::WA_StyledBackground, true);
     setAttribute(Qt::WA_TranslucentBackground, true);
-    if (m_currentDecoratorId.startsWith(QLatin1String(decorators::kCustomPrefix)) &&
+    if (m_currentDecoratorId != QLatin1String("none") &&
         decorators::getDecoratorImagePath(m_currentDecoratorId).isEmpty()) {
         m_currentDecoratorId = QStringLiteral("none");
         m_currentFlipH = false;
         m_currentFlipV = false;
     }
     theme::pinPalette(this);
+    m_outsideDismissTimer = new QTimer(this);
+    m_outsideDismissTimer->setSingleShot(true);
+    m_outsideDismissTimer->setInterval(kOutsideDismissSettleMs);
+    connect(
+        m_outsideDismissTimer,
+        &QTimer::timeout,
+        this,
+        &DecoratorPickerDialog::checkOutsideDismiss);
+
+    m_systemMoveTimer = new QTimer(this);
+    m_systemMoveTimer->setSingleShot(true);
+    m_systemMoveTimer->setInterval(kSystemMoveSettleMs);
+    connect(
+        m_systemMoveTimer,
+        &QTimer::timeout,
+        this,
+        &DecoratorPickerDialog::onSystemMoveSettled);
     setupUi();
 }
 
 DecoratorPickerDialog::~DecoratorPickerDialog() {
+    removeOutsideDismissTracking();
+    disconnect(m_ownerThemeConn);
     if (m_thumbWorker) {
         m_thumbWorker->shutdown();
+    }
+}
+
+StickyNote *DecoratorPickerDialog::ownerNote() const noexcept {
+    return m_ownerNote.data();
+}
+
+void DecoratorPickerDialog::setOwnerNote(washi::StickyNote *note) {
+    if (m_ownerNote.data() == note) {
+        return;
+    }
+    disconnect(m_ownerThemeConn);
+    m_ownerThemeConn = {};
+    m_ownerNote = note;
+    if (note) {
+        m_ownerThemeConn = connect(
+            note,
+            &StickyNote::themeChanged,
+            this,
+            [this](const QString &themeName) {
+                setPreviewBgColor(utils::getTheme(themeName).bg);
+            });
+    }
+}
+
+void DecoratorPickerDialog::setPreviewBgColor(const QString &colorSpec) {
+    const QColor resolved = resolvePreviewBgColor(colorSpec);
+    if (m_previewBgColor == resolved) {
+        return;
+    }
+    m_previewBgColor = resolved;
+    for (DecoratorThumbnailCard *card : m_cards) {
+        if (card) {
+            card->setPreviewBgColor(m_previewBgColor);
+        }
     }
 }
 
@@ -861,8 +1138,14 @@ void DecoratorPickerDialog::setupUi() {
     m_scrollArea->setWidget(m_thumbnailContainer);
     libraryLayout->addWidget(m_scrollArea);
 
-    m_addBtn = new QPushButton(QStringLiteral("Add Custom Decoration..."), m_libraryFrame);
+    auto *libraryActionsLayout = new QHBoxLayout();
+    libraryActionsLayout->setContentsMargins(0, 0, 0, 0);
+    libraryActionsLayout->setSpacing(8);
+
+    m_addBtn = new QPushButton(QStringLiteral("Add Custom..."), m_libraryFrame);
     m_addBtn->setObjectName(QStringLiteral("addCustomDecoBtn"));
+    m_addBtn->setToolTip(QStringLiteral("Add custom decoration image"));
+    m_addBtn->setAccessibleName(QStringLiteral("Add custom decoration"));
     {
         const QIcon raw = utils::createControlIcon(
             QStringLiteral("photo-plus"), QStringLiteral("#ffffff"), 14);
@@ -872,9 +1155,76 @@ void DecoratorPickerDialog::setupUi() {
     }
     m_addBtn->setCursor(Qt::PointingHandCursor);
     m_addBtn->setStyleSheet(controlButtonQss(
-        QStringLiteral("QPushButton#addCustomDecoBtn"), 8, QStringLiteral("6px 12px"), 9.0));
+        QStringLiteral("QPushButton#addCustomDecoBtn"), 8, QStringLiteral("6px 8px"), 8.5));
     connect(m_addBtn, &QPushButton::clicked, this, &DecoratorPickerDialog::onAddCustomClicked);
-    libraryLayout->addWidget(m_addBtn);
+    libraryActionsLayout->addWidget(m_addBtn, 1);
+
+    m_offBtn = new QPushButton(QStringLiteral("Turn Off"), m_libraryFrame);
+    m_offBtn->setObjectName(QStringLiteral("turnOffDecoBtn"));
+    m_offBtn->setToolTip(QStringLiteral("Turn off note decoration"));
+    m_offBtn->setAccessibleName(QStringLiteral("Turn off decoration"));
+    m_offBtn->setCursor(Qt::PointingHandCursor);
+    m_offBtn->setStyleSheet(
+        QStringLiteral(
+            "QPushButton#turnOffDecoBtn {"
+            "  background-color: %1;"
+            "  color: %2;"
+            "  border: 1px solid %3;"
+            "  border-radius: 8px;"
+            "  padding: 6px 8px;"
+            "  font-size: 8.5pt;"
+            "  font-weight: 500;"
+            "  outline: none;"
+            "}"
+            "QPushButton#turnOffDecoBtn:hover {"
+            "  background-color: %4;"
+            "  border-color: %5;"
+            "}"
+            "QPushButton#turnOffDecoBtn:pressed {"
+            "  background-color: %6;"
+            "  border-color: %7;"
+            "}"
+            "QPushButton#turnOffDecoBtn:disabled {"
+            "  background-color: %8;"
+            "  color: %9;"
+            "  border-color: %10;"
+            "}"
+            "QPushButton#turnOffDecoBtn[%11=\"true\"]:focus {"
+            "  border-color: %12;"
+            "}"
+            "QPushButton#turnOffDecoBtn[%11=\"true\"]:focus:hover {"
+            "  border-color: %13;"
+            "}")
+            .arg(
+                QLatin1String(kDangerBg),
+                QLatin1String(kDangerText),
+                QLatin1String(kDangerBorder),
+                QLatin1String(kDangerBgHover),
+                QLatin1String(kDangerBorderHover),
+                QLatin1String(kDangerBgPressed),
+                QLatin1String(kDangerBorderPressed),
+                QLatin1String(kDangerDisabledBg),
+                QLatin1String(kDangerDisabledText))
+            .arg(
+                QLatin1String(kDangerDisabledBorder),
+                QLatin1String(focus_ring::kKeyboardFocusProperty),
+                QLatin1String(theme::kFocusRingColor),
+                QLatin1String(theme::kFocusRingHoverColor)));
+    connect(m_offBtn, &QPushButton::clicked, this, &DecoratorPickerDialog::onTurnOffClicked);
+    libraryActionsLayout->addWidget(m_offBtn, 1);
+
+    libraryLayout->addLayout(libraryActionsLayout);
+
+    auto *libraryHintLbl = makePaletteLabel(
+        m_libraryFrame,
+        QStringLiteral("libraryImportHint"),
+        QStringLiteral("PNG, WebP, SVG, JPG \u00B7 Transparent images blend best"),
+        QColor(QStringLiteral("#9a9a9a")),
+        7.5);
+    libraryHintLbl->setAlignment(Qt::AlignCenter);
+    libraryHintLbl->setWordWrap(true);
+    libraryLayout->addWidget(libraryHintLbl);
+
     mainLayout->addWidget(m_libraryFrame);
 
     // 3. Controls card
@@ -885,7 +1235,6 @@ void DecoratorPickerDialog::setupUi() {
         "  background-color: #2b2b2b;"
         "  border: 1px solid #3c3c3c;"
         "  border-radius: 8px;"
-        "  padding: 6px;"
         "}"));
     auto *ctrlLayout = new QVBoxLayout(m_controlsFrame);
     ctrlLayout->setContentsMargins(8, 8, 8, 8);
@@ -897,13 +1246,21 @@ void DecoratorPickerDialog::setupUi() {
     m_anchorValLbl->setText(anchorLabel(m_currentAnchor));
     ctrlLayout->addLayout(anchorHeader);
 
+    m_anchorGroup = new QButtonGroup(this);
+    m_anchorGroup->setExclusive(true);
+
     auto *anchorGrid = new QGridLayout();
     anchorGrid->setSpacing(4);
     for (int i = 0; i < static_cast<int>(kAnchorPresets.size()); ++i) {
         const AnchorPreset &p = kAnchorPresets[static_cast<std::size_t>(i)];
         const QString aid = QString::fromUtf8(p.id);
         const QString tip = QString::fromUtf8(p.tip);
-        auto *btn = new QPushButton(QString::fromUtf8(p.symbol), m_controlsFrame);
+        auto *btn = new AnchorCellButton(
+            QString::fromUtf8(p.symbol),
+            i / 3,
+            i % 3,
+            [this](int targetIdx) { focusAnchorByIndex(targetIdx); },
+            m_controlsFrame);
         btn->setObjectName(QStringLiteral("anchorCellBtn"));
         btn->setFixedSize(26, 26);
         btn->setCheckable(true);
@@ -911,6 +1268,7 @@ void DecoratorPickerDialog::setupUi() {
         btn->setAccessibleName(tip);
         btn->setFocusPolicy(Qt::StrongFocus);
         btn->setCursor(Qt::PointingHandCursor);
+        m_anchorGroup->addButton(btn, i);
         connect(btn, &QPushButton::clicked, this, [this, aid]() { onAnchorClicked(aid); });
         m_anchorButtons[aid] = btn;
         anchorGrid->addWidget(btn, i / 3, i % 3);
@@ -919,20 +1277,19 @@ void DecoratorPickerDialog::setupUi() {
     refreshAnchorButtons();
 
     auto [sizeHeader, sizeVal] =
-        makeControlHeader(m_controlsFrame, QStringLiteral("resize"), QStringLiteral("Size (Bounding Box):"));
+        makeControlHeader(m_controlsFrame, QStringLiteral("resize"), QStringLiteral("Size:"));
     m_sizeValLbl = sizeVal;
     const int sizePct = static_cast<int>(std::llround(m_currentSize * 100.0));
     m_sizeValLbl->setText(QStringLiteral("%1%").arg(sizePct));
     ctrlLayout->addLayout(sizeHeader);
 
-    m_sizeSlider = new QSlider(Qt::Horizontal, m_controlsFrame);
+    m_sizeSlider = new widgets::WashiSlider(Qt::Horizontal, m_controlsFrame);
     m_sizeSlider->setObjectName(QStringLiteral("decoratorSizeSlider"));
     m_sizeSlider->setRange(
         static_cast<int>(std::llround(config::kMinDecoratorSize * 100.0)),
         static_cast<int>(std::llround(config::kMaxDecoratorSize * 100.0)));
     m_sizeSlider->setValue(sizePct);
     m_sizeSlider->setAccessibleName(QStringLiteral("Decoration size"));
-    m_sizeSlider->setStyleSheet(widgets::sliderQss());
     connect(
         m_sizeSlider,
         &QSlider::valueChanged,
@@ -947,14 +1304,13 @@ void DecoratorPickerDialog::setupUi() {
     m_opacityValLbl->setText(QStringLiteral("%1%").arg(opacityPct));
     ctrlLayout->addLayout(opacityHeader);
 
-    m_opacitySlider = new QSlider(Qt::Horizontal, m_controlsFrame);
+    m_opacitySlider = new widgets::WashiSlider(Qt::Horizontal, m_controlsFrame);
     m_opacitySlider->setObjectName(QStringLiteral("decoratorOpacitySlider"));
     m_opacitySlider->setRange(
         static_cast<int>(std::llround(config::kMinDecoratorOpacity * 100.0)),
         static_cast<int>(std::llround(config::kMaxDecoratorOpacity * 100.0)));
     m_opacitySlider->setValue(opacityPct);
     m_opacitySlider->setAccessibleName(QStringLiteral("Decoration opacity"));
-    m_opacitySlider->setStyleSheet(widgets::sliderQss());
     connect(
         m_opacitySlider,
         &QSlider::valueChanged,
@@ -964,6 +1320,7 @@ void DecoratorPickerDialog::setupUi() {
 
     // Flip buttons inside controls section flow
     auto *flipLayout = new QHBoxLayout();
+    flipLayout->setContentsMargins(0, 0, 0, 0);
     flipLayout->setSpacing(8);
 
     m_flipHBtn = new QPushButton(QStringLiteral("Horizontal"), m_controlsFrame);
@@ -972,7 +1329,7 @@ void DecoratorPickerDialog::setupUi() {
     m_flipHBtn->setAccessibleName(QStringLiteral("Flip decoration horizontally"));
     m_flipHBtn->setCursor(Qt::PointingHandCursor);
     connect(m_flipHBtn, &QPushButton::clicked, this, &DecoratorPickerDialog::toggleFlipH);
-    flipLayout->addWidget(m_flipHBtn);
+    flipLayout->addWidget(m_flipHBtn, 1);
 
     m_flipVBtn = new QPushButton(QStringLiteral("Vertical"), m_controlsFrame);
     m_flipVBtn->setObjectName(QStringLiteral("flipVBtn"));
@@ -980,101 +1337,11 @@ void DecoratorPickerDialog::setupUi() {
     m_flipVBtn->setAccessibleName(QStringLiteral("Flip decoration vertically"));
     m_flipVBtn->setCursor(Qt::PointingHandCursor);
     connect(m_flipVBtn, &QPushButton::clicked, this, &DecoratorPickerDialog::toggleFlipV);
-    flipLayout->addWidget(m_flipVBtn);
+    flipLayout->addWidget(m_flipVBtn, 1);
 
     ctrlLayout->addLayout(flipLayout);
     mainLayout->addWidget(m_controlsFrame);
     refreshFlipButtons();
-
-    // 4. Guidelines card (labels colored via QPalette, zero unscoped QLabel QSS)
-    auto *guidelinesCard = new QFrame(this);
-    guidelinesCard->setObjectName(QStringLiteral("guidelinesCard"));
-    guidelinesCard->setStyleSheet(QStringLiteral(
-        "QFrame#guidelinesCard {"
-        "  background-color: #1e1e1e;"
-        "  border: 1px solid #333333;"
-        "  border-radius: 8px;"
-        "}"));
-    auto *cardLayout = new QVBoxLayout(guidelinesCard);
-    cardLayout->setContentsMargins(10, 8, 10, 8);
-    cardLayout->setSpacing(4);
-
-    auto *tipTitle = makePaletteLabel(
-        guidelinesCard,
-        QStringLiteral("guidelinesTitle"),
-        QStringLiteral("Image & Sizing Tips"),
-        QColor(QStringLiteral("#ffb74d")),
-        8.5,
-        QFont::DemiBold);
-    cardLayout->addWidget(tipTitle);
-
-    auto *tipBody = makePaletteLabel(
-        guidelinesCard,
-        QStringLiteral("guidelinesBody"),
-        QStringLiteral(
-            "\u2022 Auto-Fit: 100% aspect ratio preserved inside Size %\n"
-            "\u2022 High-Res: Keep 800px+ or SVG; avoids downscale blur\n"
-            "\u2022 Flexible Anchor: Place at corners, edges, or watermark\n"
-            "\u2022 Transparent PNG/WebP: Blends cleanly with notes"),
-        QColor(QStringLiteral("#bbbbbb")),
-        7.8);
-    tipBody->setWordWrap(true);
-    cardLayout->addWidget(tipBody);
-    mainLayout->addWidget(guidelinesCard);
-
-    // 5. Turn Off button
-    m_offBtn = new QPushButton(QStringLiteral("Turn Off Decoration"), this);
-    m_offBtn->setObjectName(QStringLiteral("turnOffDecoBtn"));
-    {
-        const QIcon raw = utils::createControlIcon(
-            QStringLiteral("photo-off"), QLatin1String(kDangerText), 14);
-        const auto [padded, sz] = note_widgets::iconWithTextGap(raw, 14, 4);
-        m_offBtn->setIcon(padded);
-        m_offBtn->setIconSize(sz);
-    }
-    m_offBtn->setCursor(Qt::PointingHandCursor);
-    m_offBtn->setStyleSheet(
-        QStringLiteral(
-            "QPushButton#turnOffDecoBtn {"
-            "  background-color: %1;"
-            "  color: %2;"
-            "  border: 1px solid %3;"
-            "  border-radius: 8px;"
-            "  padding: 6px 12px;"
-            "  font-size: 9pt;"
-            "  font-weight: 500;"
-            "  outline: none;"
-            "}"
-            "QPushButton#turnOffDecoBtn:hover {"
-            "  background-color: %4;"
-            "  border-color: %5;"
-            "}"
-            "QPushButton#turnOffDecoBtn:pressed {"
-            "  background-color: %6;"
-            "  border-color: %7;"
-            "}"
-            "QPushButton#turnOffDecoBtn:disabled {"
-            "  opacity: 0.5;"
-            "}"
-            "QPushButton#turnOffDecoBtn[%8=\"true\"]:focus {"
-            "  border-color: %9;"
-            "}"
-            "QPushButton#turnOffDecoBtn[%8=\"true\"]:focus:hover {"
-            "  border-color: %10;"
-            "}")
-            .arg(
-                QLatin1String(kDangerBg),
-                QLatin1String(kDangerText),
-                QLatin1String(kDangerBorder),
-                QLatin1String(kDangerBgHover),
-                QLatin1String(kDangerBorderHover),
-                QLatin1String(kDangerBgPressed),
-                QLatin1String(kDangerBorderPressed),
-                QLatin1String(focus_ring::kKeyboardFocusProperty),
-                QLatin1String(theme::kFocusRingColor),
-                QLatin1String(theme::kFocusRingHoverColor)));
-    connect(m_offBtn, &QPushButton::clicked, this, &DecoratorPickerDialog::onTurnOffClicked);
-    mainLayout->addWidget(m_offBtn);
 
     refreshThumbnailsWithFocus({}, ThumbnailScrollMode::EnsureSelected);
     m_pendingInitialScroll = true;
@@ -1091,16 +1358,25 @@ QString DecoratorPickerDialog::anchorLabel(const QString &anchorId) {
 }
 
 void DecoratorPickerDialog::refreshAnchorButtons() {
+    if (const auto it = m_anchorButtons.find(m_currentAnchor);
+        it != m_anchorButtons.end() && it->second && !it->second->isChecked()) {
+        it->second->setChecked(true);
+    }
     for (const auto &[aid, btn] : m_anchorButtons) {
+        if (!btn) {
+            continue;
+        }
         const bool selected = (aid == m_currentAnchor);
-        btn->setChecked(selected);
-        btn->setStyleSheet(controlButtonQss(
+        const QString qss = controlButtonQss(
             QStringLiteral("QPushButton#anchorCellBtn"),
             4,
             QStringLiteral("0px"),
             std::nullopt,
             selected,
-            QStringLiteral("#cccccc")));
+            QStringLiteral("#cccccc"));
+        if (btn->styleSheet() != qss) {
+            btn->setStyleSheet(qss);
+        }
     }
 }
 
@@ -1145,10 +1421,24 @@ void DecoratorPickerDialog::syncControlsEnabled() {
     }
     if (m_offBtn) {
         m_offBtn->setEnabled(enabled);
+        const QIcon raw = utils::createControlIcon(
+            QStringLiteral("photo-off"),
+            QLatin1String(enabled ? kDangerText : kDangerDisabledIconBase),
+            14);
+        const auto [padded, sz] = note_widgets::iconWithTextGap(raw, 14, 4);
+        m_offBtn->setIcon(padded);
+        m_offBtn->setIconSize(sz);
     }
 }
 
 void DecoratorPickerDialog::onAnchorClicked(const QString &anchorId) {
+    if (m_currentAnchor == anchorId) {
+        if (const auto it = m_anchorButtons.find(anchorId);
+            it != m_anchorButtons.end() && it->second && !it->second->isChecked()) {
+            it->second->setChecked(true);
+        }
+        return;
+    }
     m_currentAnchor = anchorId;
     m_anchorValLbl->setText(anchorLabel(anchorId));
     refreshAnchorButtons();
@@ -1382,6 +1672,11 @@ void DecoratorPickerDialog::refreshThumbnailsWithFocus(
             &DecoratorThumbnailCard::deleteRequested,
             this,
             &DecoratorPickerDialog::onDeleteCustomDecorator);
+        connect(
+            card,
+            &DecoratorThumbnailCard::navigateRequested,
+            this,
+            [this, card](int delta) { focusAdjacentCard(card, delta); });
         m_thumbnailLayout->addWidget(card);
         if (m_thumbnailContainer && m_thumbnailContainer->isVisible()) {
             card->show();
@@ -1406,6 +1701,9 @@ void DecoratorPickerDialog::refreshThumbnailsWithFocus(
             QWidget::setTabOrder(prev, m_addBtn);
         } else {
             QWidget::setTabOrder(m_closeBtn, m_addBtn);
+        }
+        if (m_offBtn) {
+            QWidget::setTabOrder(m_addBtn, m_offBtn);
         }
     }
 
@@ -1535,6 +1833,7 @@ void DecoratorPickerDialog::onTurnOffClicked() {
 }
 
 void DecoratorPickerDialog::onAddCustomClicked() {
+    ModalChildGuard modalGuard(this);
     const QString filePath = file_picker::chooseImageFile(
         this, QStringLiteral("Select Decorator Image"), QDir::homePath());
     if (filePath.isEmpty()) {
@@ -1565,6 +1864,7 @@ void DecoratorPickerDialog::onAddCustomClicked() {
 
 bool DecoratorPickerDialog::confirmDeleteCustomDecorator(
     const QString &decoratorId, int noteCount) {
+    ModalChildGuard modalGuard(this);
     if (m_deleteConfirmCallback) {
         return m_deleteConfirmCallback(decoratorId, noteCount);
     }
@@ -1657,6 +1957,270 @@ void DecoratorPickerDialog::onDeleteCustomDecorator(const QString &decoratorId) 
         ThumbnailScrollMode::PreserveScroll);
 }
 
+void DecoratorPickerDialog::focusAdjacentCard(
+    DecoratorThumbnailCard *fromCard, int delta) {
+    if (!fromCard || m_cards.isEmpty()) {
+        return;
+    }
+    const qsizetype idx = m_cards.indexOf(fromCard);
+    if (idx < 0) {
+        return;
+    }
+    const qsizetype nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= m_cards.size()) {
+        return;
+    }
+    DecoratorThumbnailCard *nextCard = m_cards.at(nextIdx);
+    if (!nextCard) {
+        return;
+    }
+    focus_ring::setKeyboardNavigation(true);
+    nextCard->setFocus(Qt::TabFocusReason);
+    if (m_scrollArea) {
+        m_scrollArea->ensureWidgetVisible(nextCard, 4, 0);
+    }
+}
+
+void DecoratorPickerDialog::focusAnchorByIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(kAnchorPresets.size())) {
+        return;
+    }
+    const QString aid =
+        QString::fromUtf8(kAnchorPresets[static_cast<std::size_t>(index)].id);
+    const auto it = m_anchorButtons.find(aid);
+    if (it == m_anchorButtons.end() || !it->second || !it->second->isEnabled()) {
+        return;
+    }
+    focus_ring::setKeyboardNavigation(true);
+    it->second->setFocus(Qt::TabFocusReason);
+    onAnchorClicked(aid);
+}
+
+void DecoratorPickerDialog::installOutsideDismissTracking() {
+    m_isClosing = false;
+    m_dismissedExternally = false;
+    m_pendingOutsidePress = false;
+    m_suppressNullFocusUntil =
+        isFocusWithinFamily()
+            ? std::chrono::steady_clock::time_point{}
+            : (std::chrono::steady_clock::now() + std::chrono::milliseconds(kNullFocusGraceMs));
+    if (!m_outsideTrackingInstalled && qApp) {
+        qApp->installEventFilter(this);
+        m_focusWindowConn = connect(
+            qApp,
+            &QGuiApplication::focusWindowChanged,
+            this,
+            &DecoratorPickerDialog::onAppFocusWindowChanged);
+        m_appStateConn = connect(
+            qApp,
+            &QGuiApplication::applicationStateChanged,
+            this,
+            &DecoratorPickerDialog::onAppStateChanged);
+        m_outsideTrackingInstalled = true;
+    }
+}
+
+void DecoratorPickerDialog::removeOutsideDismissTracking() {
+    if (m_outsideDismissTimer) {
+        m_outsideDismissTimer->stop();
+    }
+    if (m_systemMoveTimer) {
+        m_systemMoveTimer->stop();
+    }
+    m_pendingOutsidePress = false;
+    m_systemMoveActive = false;
+    if (m_outsideTrackingInstalled) {
+        m_outsideTrackingInstalled = false;
+        disconnect(m_focusWindowConn);
+        m_focusWindowConn = {};
+        disconnect(m_appStateConn);
+        m_appStateConn = {};
+        if (qApp) {
+            qApp->removeEventFilter(this);
+        }
+    }
+}
+
+void DecoratorPickerDialog::scheduleOutsideDismissCheck() {
+    if (!isVisible() || m_isClosing || m_modalChildDepth > 0 || !m_outsideDismissTimer) {
+        return;
+    }
+    m_outsideDismissTimer->start();
+}
+
+void DecoratorPickerDialog::dismissFromOutside() {
+    if (m_isClosing || !isVisible()) {
+        return;
+    }
+    m_dismissedExternally = true;
+    close();
+}
+
+bool DecoratorPickerDialog::isWidgetInFamily(QWidget *widget) const {
+    if (!widget) {
+        return false;
+    }
+    for (QWidget *curr = widget; curr != nullptr; curr = curr->parentWidget()) {
+        if (curr == this) {
+            return true;
+        }
+    }
+    if (m_ownerNote && m_ownerNote->widgetBelongsToNote(widget)) {
+        return true;
+    }
+    if (QWidget *topWin = widget->window()) {
+        if (isWindowInFamily(topWin->windowHandle())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DecoratorPickerDialog::isWindowInFamily(QWindow *window) const {
+    if (!window) {
+        return false;
+    }
+    QWindow *selfHandle = windowHandle();
+    for (QWindow *curr = window; curr != nullptr; curr = curr->transientParent()) {
+        if (selfHandle && curr == selfHandle) {
+            return true;
+        }
+    }
+    if (m_ownerNote && m_ownerNote->windowBelongsToNote(window)) {
+        return true;
+    }
+    return false;
+}
+
+bool DecoratorPickerDialog::isFocusWithinFamily() const {
+    if (isActiveWindow()) {
+        return true;
+    }
+    if (m_ownerNote && m_ownerNote->isActiveWindow()) {
+        return true;
+    }
+    if (isWidgetInFamily(QApplication::activePopupWidget())) {
+        return true;
+    }
+    if (isWidgetInFamily(QApplication::activeModalWidget())) {
+        return true;
+    }
+    if (isWidgetInFamily(QApplication::activeWindow())) {
+        return true;
+    }
+    if (QWindow *fw = (qApp ? qApp->focusWindow() : nullptr); fw && isWindowInFamily(fw)) {
+        return true;
+    }
+    return false;
+}
+
+bool DecoratorPickerDialog::isActivelyInteracting() const {
+    return m_isDragging || m_systemMoveActive ||
+           (m_ownerNote && m_ownerNote->isActivelyResizingOrMoving());
+}
+
+bool DecoratorPickerDialog::eventFilter(QObject *obj, QEvent *event) {
+    if (m_outsideTrackingInstalled && isVisible() && !m_isClosing && m_modalChildDepth == 0 &&
+        event && event->type() == QEvent::MouseButtonPress) {
+        if (auto *w = qobject_cast<QWidget *>(obj)) {
+            if (isWidgetInFamily(w)) {
+                m_pendingOutsidePress = false;
+                if (m_outsideDismissTimer) {
+                    m_outsideDismissTimer->stop();
+                }
+            } else {
+                m_pendingOutsidePress = true;
+                QMetaObject::invokeMethod(
+                    this, &DecoratorPickerDialog::checkOutsideDismiss, Qt::QueuedConnection);
+            }
+        }
+    }
+    return QWidget::eventFilter(obj, event);
+}
+
+void DecoratorPickerDialog::changeEvent(QEvent *event) {
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::ActivationChange) {
+        if (isActiveWindow()) {
+            m_suppressNullFocusUntil = {};
+            m_pendingOutsidePress = false;
+            if (m_outsideDismissTimer) {
+                m_outsideDismissTimer->stop();
+            }
+        } else if (isVisible() && !m_isClosing && m_modalChildDepth == 0) {
+            const QWindow *fw = qApp ? qApp->focusWindow() : nullptr;
+            if (std::chrono::steady_clock::now() >= m_suppressNullFocusUntil ||
+                (fw && !isWindowInFamily(const_cast<QWindow *>(fw)))) {
+                scheduleOutsideDismissCheck();
+            }
+        }
+    }
+}
+
+void DecoratorPickerDialog::onAppFocusWindowChanged(QWindow *window) {
+    if (!isVisible() || m_isClosing || m_modalChildDepth > 0) {
+        return;
+    }
+    if (window && isWindowInFamily(window)) {
+        m_suppressNullFocusUntil = {};
+        m_pendingOutsidePress = false;
+        if (m_outsideDismissTimer) {
+            m_outsideDismissTimer->stop();
+        }
+        return;
+    }
+    if (!window && std::chrono::steady_clock::now() < m_suppressNullFocusUntil) {
+        return;
+    }
+    scheduleOutsideDismissCheck();
+}
+
+void DecoratorPickerDialog::onAppStateChanged(Qt::ApplicationState state) {
+    if (!isVisible() || m_isClosing || m_modalChildDepth > 0) {
+        return;
+    }
+    if (state == Qt::ApplicationActive) {
+        if (isFocusWithinFamily()) {
+            m_suppressNullFocusUntil = {};
+            m_pendingOutsidePress = false;
+            if (m_outsideDismissTimer) {
+                m_outsideDismissTimer->stop();
+            }
+        }
+        return;
+    }
+    if (std::chrono::steady_clock::now() < m_suppressNullFocusUntil) {
+        return;
+    }
+    scheduleOutsideDismissCheck();
+}
+
+void DecoratorPickerDialog::checkOutsideDismiss() {
+    if (!isVisible() || m_isClosing || m_modalChildDepth > 0) {
+        return;
+    }
+    if (m_pendingOutsidePress) {
+        m_pendingOutsidePress = false;
+        dismissFromOutside();
+        return;
+    }
+    if (isActivelyInteracting()) {
+        scheduleOutsideDismissCheck();
+        return;
+    }
+    if (isFocusWithinFamily()) {
+        return;
+    }
+    dismissFromOutside();
+}
+
+void DecoratorPickerDialog::onSystemMoveSettled() {
+    m_systemMoveActive = false;
+    if (isVisible() && !m_isClosing && m_modalChildDepth == 0 && !isFocusWithinFamily()) {
+        scheduleOutsideDismissCheck();
+    }
+}
+
 void DecoratorPickerDialog::paintEvent(QPaintEvent *event) {
     Q_UNUSED(event);
     QPainter painter(this);
@@ -1671,9 +2235,19 @@ void DecoratorPickerDialog::paintEvent(QPaintEvent *event) {
 
 void DecoratorPickerDialog::mousePressEvent(QMouseEvent *event) {
     if (event->button() == Qt::LeftButton) {
-        if (QWindow *wh = windowHandle(); wh && wh->startSystemMove()) {
-            event->accept();
-            return;
+        if (QWindow *wh = windowHandle()) {
+            m_systemMoveActive = true;
+            if (m_systemMoveTimer) {
+                m_systemMoveTimer->start();
+            }
+            if (wh->startSystemMove()) {
+                event->accept();
+                return;
+            }
+            m_systemMoveActive = false;
+            if (m_systemMoveTimer) {
+                m_systemMoveTimer->stop();
+            }
         }
         m_isDragging = true;
         m_dragStartPos = event->globalPosition().toPoint();
@@ -1702,6 +2276,13 @@ void DecoratorPickerDialog::mouseReleaseEvent(QMouseEvent *event) {
     QWidget::mouseReleaseEvent(event);
 }
 
+void DecoratorPickerDialog::moveEvent(QMoveEvent *event) {
+    QWidget::moveEvent(event);
+    if (m_systemMoveActive && m_systemMoveTimer) {
+        m_systemMoveTimer->start();
+    }
+}
+
 void DecoratorPickerDialog::keyPressEvent(QKeyEvent *event) {
     if (event->key() == Qt::Key_Escape) {
         close();
@@ -1713,6 +2294,7 @@ void DecoratorPickerDialog::keyPressEvent(QKeyEvent *event) {
 
 void DecoratorPickerDialog::showEvent(QShowEvent *event) {
     QWidget::showEvent(event);
+    installOutsideDismissTracking();
     QPointer<DecoratorPickerDialog> self(this);
     QTimer::singleShot(0, this, [self]() {
         if (!self) {
@@ -1737,9 +2319,21 @@ void DecoratorPickerDialog::showEvent(QShowEvent *event) {
     });
 }
 
+void DecoratorPickerDialog::hideEvent(QHideEvent *event) {
+    removeOutsideDismissTracking();
+    QWidget::hideEvent(event);
+}
+
 void DecoratorPickerDialog::closeEvent(QCloseEvent *event) {
+    m_isClosing = true;
+    removeOutsideDismissTracking();
     cancelBackgroundThumbnails();
+    const bool restoreOwnerFocus = !m_dismissedExternally;
+    const QPointer<StickyNote> owner = m_ownerNote;
     emit dismissed();
+    if (owner) {
+        owner->onDecoratorPickerClosed(this, restoreOwnerFocus);
+    }
     decorators::releaseTemporaryImageHeap();
     QWidget::closeEvent(event);
 }

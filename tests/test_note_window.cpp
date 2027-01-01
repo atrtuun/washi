@@ -8,10 +8,14 @@
 #include <QTextList>
 #include <QtTest>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "collapsed_circle.h"
 #include "config.h"
+#include "decorator_manager.h"
+#include "note_decorator.h"
 #include "note_widgets.h"
 #include "note_window.h"
 #include "richtext.h"
@@ -78,11 +82,13 @@ private slots:
         QVERIFY(!collapsedNote.isEmpty());
         QCOMPARE(collapsedNote.title(), QStringLiteral("Alpha note"));
         QVERIFY(collapsedNote.liveCircleWindow() != nullptr);
+        QVERIFY(collapsedNote.borderOverlay() == nullptr);
 
         collapsedNote.toggleCollapse();
         QApplication::processEvents();
         QVERIFY(!collapsedNote.isCollapsed());
         QVERIFY(collapsedNote.expandedUiBuilt());
+        QVERIFY(collapsedNote.borderOverlay() != nullptr);
         QVERIFY(collapsedNote.textEdit()->toPlainText().contains(QStringLiteral("Alpha note")));
         collapsedNote.close();
 
@@ -374,6 +380,189 @@ private slots:
         QVERIFY(!note.isCollapsed());
         QVERIFY(note.isVisible());
         QVERIFY(note.windowHandle() != nullptr);
+
+        note.close();
+        QApplication::processEvents();
+    }
+
+    void newNoteDefaultsToNoStickerAndToggleActivatesDefaultSticker() {
+        {
+            StickyNote bareNote;
+            QCOMPARE(bareNote.decoratorType(), QStringLiteral("none"));
+            QVERIFY(!bareNote.isDecorated());
+            QVERIFY(bareNote.decorator() != nullptr);
+            QVERIFY(!bareNote.decorator()->isVisible());
+            QVERIFY(!bareNote.decorator()->hasImage());
+        }
+
+        StickyNoteInit init;
+        init.noteId = QStringLiteral("default-no-sticker-1");
+        init.content = QStringLiteral("Fresh note");
+        init.autoCollapseOnBlur = false;
+        StickyNote note(init);
+        note.show();
+        QApplication::processEvents();
+
+        QCOMPARE(note.decoratorType(), QStringLiteral("none"));
+        QVERIFY(!note.isDecorated());
+        QVERIFY(note.decorator() != nullptr);
+        QVERIFY(!note.decorator()->isVisible());
+        QVERIFY(!note.decorator()->hasImage());
+
+        note.save(true, true);
+        const auto saved = storage::getDb()->getNote(QStringLiteral("default-no-sticker-1"));
+        QVERIFY(saved.has_value());
+        QCOMPARE(saved->decorated, QStringLiteral("none"));
+
+        note.toggleDecorator(true);
+        QApplication::processEvents();
+        QCOMPARE(note.decoratorType(), QString::fromLatin1(decorators::kDefaultDecoratorId));
+        QVERIFY(note.isDecorated());
+        QVERIFY(note.decorator()->hasImage());
+        QVERIFY(note.decorator()->isVisible());
+
+        note.toggleDecorator(false);
+        QApplication::processEvents();
+        QCOMPARE(note.decoratorType(), QStringLiteral("none"));
+        QVERIFY(!note.isDecorated());
+        QVERIFY(!note.decorator()->hasImage());
+        QVERIFY(!note.decorator()->isVisible());
+        note.close();
+
+        StickyNoteInit restoredInit;
+        restoredInit.noteId = QStringLiteral("restored-sticker-1");
+        restoredInit.content = QStringLiteral("Restored note");
+        restoredInit.decorated = QStringLiteral("checklist");
+        restoredInit.autoCollapseOnBlur = false;
+        StickyNote restored(restoredInit);
+        restored.show();
+        QApplication::processEvents();
+        QCOMPARE(restored.decoratorType(), QStringLiteral("checklist"));
+        QVERIFY(restored.isDecorated());
+        QVERIFY(restored.decorator()->hasImage());
+        restored.close();
+        QApplication::processEvents();
+
+        StickyNoteInit legacyInit;
+        legacyInit.noteId = QStringLiteral("removed-builtin-sticker-1");
+        legacyInit.content = QStringLiteral("Legacy note");
+        legacyInit.decorated = QStringLiteral("vases");
+        legacyInit.autoCollapseOnBlur = false;
+        StickyNote legacyNote(legacyInit);
+        QCOMPARE(legacyNote.decoratorType(), QStringLiteral("none"));
+        QVERIFY(!legacyNote.isDecorated());
+        QVERIFY(legacyNote.decorator() != nullptr);
+        QVERIFY(!legacyNote.decorator()->hasImage());
+        legacyNote.close();
+        QApplication::processEvents();
+    }
+
+    void stickyNoteSubtleHairlineBorderAcrossLightAndDarkThemes() {
+        StickyNoteInit init;
+        init.noteId = QStringLiteral("hairline-note-1");
+        init.content = QStringLiteral("Hairline check");
+        init.theme = QStringLiteral("yellow");
+        init.autoCollapseOnBlur = false;
+        StickyNote note(init);
+        note.show();
+        QApplication::processEvents();
+
+        QVERIFY(note.borderOverlay() != nullptr);
+        QVERIFY(note.borderOverlay()->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QCOMPARE(note.borderOverlay()->geometry(), note.bgWidget()->geometry());
+        QCOMPARE(note.borderOverlay()->color(), theme::noteHairlineColor(false));
+
+        auto sampleNote = [](StickyNote &target, int lx, int ly) {
+            const QImage img = target.grab().toImage();
+            const double dpr = img.devicePixelRatio();
+            const int px = std::clamp(
+                static_cast<int>(std::llround(lx * dpr)), 0, img.width() - 1);
+            const int py = std::clamp(
+                static_cast<int>(std::llround(ly * dpr)), 0, img.height() - 1);
+            return img.pixelColor(px, py);
+        };
+
+        const QRect bg = note.bgWidget()->geometry();
+        const int midY = bg.top() + bg.height() / 2;
+        const QColor lightEdge = sampleNote(note, bg.left(), midY);
+        const QColor lightInterior = sampleNote(note, bg.left() + 6, midY);
+        QVERIFY(lightEdge.red() < lightInterior.red());
+        QVERIFY(lightEdge.green() < lightInterior.green());
+        QVERIFY(lightEdge.blue() < lightInterior.blue());
+        QVERIFY(lightInterior.red() - lightEdge.red() <= 40);
+
+        QVERIFY(QMetaObject::invokeMethod(
+            &note, "changeTheme", Q_ARG(QString, QStringLiteral("charcoal"))));
+        QApplication::processEvents();
+        QCOMPARE(note.borderOverlay()->color(), theme::noteHairlineColor(true));
+
+        const QColor darkEdge = sampleNote(note, bg.left(), midY);
+        const QColor darkInterior = sampleNote(note, bg.left() + 6, midY);
+        const int deltaR = darkEdge.red() - darkInterior.red();
+        const int deltaG = darkEdge.green() - darkInterior.green();
+        const int deltaB = darkEdge.blue() - darkInterior.blue();
+        QVERIFY(deltaR >= 12 && deltaR <= 30);
+        QVERIFY(deltaG >= 12 && deltaG <= 30);
+        QVERIFY(deltaB >= 12 && deltaB <= 30);
+
+        note.setFixedSize(note.width() + 40, note.height() + 40);
+        QApplication::processEvents();
+        QCOMPARE(note.borderOverlay()->geometry(), note.bgWidget()->geometry());
+
+        note.close();
+        QApplication::processEvents();
+    }
+
+    void decoratorRespectsEdgeMarginAcrossAnchorsAndFlip() {
+        StickyNoteInit init;
+        init.noteId = QStringLiteral("decorator-edge-margin-1");
+        init.content = QStringLiteral("Margin check");
+        init.decorated = QStringLiteral("bonsai");
+        init.autoCollapseOnBlur = false;
+        init.keepOnDesktop = true;
+        StickyNote note(init);
+        note.show();
+        QApplication::processEvents();
+
+        QWidget *bg = note.findChild<QWidget *>(QStringLiteral("noteBackground"));
+        NoteDecorator *dec = note.decorator();
+        QVERIFY(bg != nullptr);
+        QVERIFY(dec != nullptr);
+        QVERIFY(dec->isVisible());
+
+        constexpr int m = config::kDecoratorEdgeMarginPx;
+        QCOMPARE(bg->width() - (dec->x() + dec->width()), m);
+        QCOMPARE(bg->height() - (dec->y() + dec->height()), m);
+
+        note.onDecoratorConfigChanged(
+            QStringLiteral("bonsai"), 0.35, 0.85, QStringLiteral("bottom_right"), true, true);
+        QApplication::processEvents();
+        QCOMPARE(bg->width() - (dec->x() + dec->width()), m);
+        QCOMPARE(bg->height() - (dec->y() + dec->height()), m);
+
+        note.onDecoratorConfigChanged(
+            QStringLiteral("bonsai"), 0.35, 0.85, QStringLiteral("top_left"), false, false);
+        QApplication::processEvents();
+        QCOMPARE(dec->x(), m);
+        QCOMPARE(dec->y(), m);
+
+        note.onDecoratorConfigChanged(
+            QStringLiteral("bonsai"), 0.35, 0.85, QStringLiteral("bottom_left"), false, false);
+        QApplication::processEvents();
+        QCOMPARE(dec->x(), m);
+        QCOMPARE(bg->height() - (dec->y() + dec->height()), m);
+
+        note.onDecoratorConfigChanged(
+            QStringLiteral("bonsai"), 0.35, 0.85, QStringLiteral("top_right"), false, false);
+        QApplication::processEvents();
+        QCOMPARE(bg->width() - (dec->x() + dec->width()), m);
+        QCOMPARE(dec->y(), m);
+
+        note.onDecoratorConfigChanged(
+            QStringLiteral("bonsai"), 0.35, 0.85, QStringLiteral("center"), false, false);
+        QApplication::processEvents();
+        QVERIFY(std::abs(dec->geometry().center().x() - bg->rect().center().x()) <= 1);
+        QVERIFY(std::abs(dec->geometry().center().y() - bg->rect().center().y()) <= 1);
 
         note.close();
         QApplication::processEvents();

@@ -8,20 +8,31 @@
 #include <QImage>
 #include <QLabel>
 #include <QList>
+#include <QMetaObject>
 #include <QPoint>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
 #include <QString>
+#include <QTimer>
 #include <QWidget>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <utility>
 
+class QButtonGroup;
+class QHideEvent;
+class QMoveEvent;
+class QWindow;
+
 namespace washi {
+
+class StickyNote;
 
 class DecoratorThumbnailCard : public QFrame {
     Q_OBJECT
@@ -44,6 +55,7 @@ public:
     bool hasThumbnailForDpr(double dpr) const noexcept;
 
     void setSelected(bool selected);
+    void setPreviewBgColor(const QColor &color);
     void ensureThumbnailLoaded();
     void applyThumbnailImage(const QImage &image, double dpr);
     QPushButton *deleteButton() const noexcept { return m_delBtn; }
@@ -51,9 +63,11 @@ public:
 signals:
     void clicked(const QString &decoratorId);
     void deleteRequested(const QString &decoratorId);
+    void navigateRequested(int delta);
 
 protected:
     bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
@@ -111,6 +125,8 @@ public:
     bool currentFlipH() const noexcept { return m_currentFlipH; }
     bool currentFlipV() const noexcept { return m_currentFlipV; }
     const QColor &previewBgColor() const noexcept { return m_previewBgColor; }
+    StickyNote *ownerNote() const noexcept;
+    bool wasDismissedExternally() const noexcept { return m_dismissedExternally; }
 
     QList<DecoratorThumbnailCard *> thumbnailCards() const { return m_cards; }
     const std::map<QString, QPushButton *> &anchorButtons() const noexcept {
@@ -134,6 +150,10 @@ public:
         m_deleteConfirmCallback = std::move(cb);
     }
 
+public slots:
+    void setOwnerNote(washi::StickyNote *note);
+    void setPreviewBgColor(const QString &colorSpec);
+
 signals:
     void configChanged(
         const QString &decType,
@@ -147,12 +167,16 @@ signals:
     void dismissed();
 
 protected:
+    bool eventFilter(QObject *obj, QEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void moveEvent(QMoveEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private slots:
@@ -165,12 +189,27 @@ private slots:
     void toggleFlipH();
     void toggleFlipV();
     void onTurnOffClicked();
+    void onAppFocusWindowChanged(QWindow *window);
+    void onAppStateChanged(Qt::ApplicationState state);
+    void checkOutsideDismiss();
+    void onSystemMoveSettled();
 
 private:
     enum class ThumbnailScrollMode { PreserveScroll, EnsureSelected };
+    struct ModalChildGuard;
     struct ThumbnailWorker;
 
     void setupUi();
+    void installOutsideDismissTracking();
+    void removeOutsideDismissTracking();
+    void scheduleOutsideDismissCheck();
+    void dismissFromOutside();
+    bool isWidgetInFamily(QWidget *widget) const;
+    bool isWindowInFamily(QWindow *window) const;
+    bool isFocusWithinFamily() const;
+    bool isActivelyInteracting() const;
+    void focusAdjacentCard(DecoratorThumbnailCard *fromCard, int delta);
+    void focusAnchorByIndex(int index);
     void refreshAnchorButtons();
     void refreshFlipButtons();
     void syncControlsEnabled();
@@ -207,6 +246,7 @@ private:
 
     QFrame *m_controlsFrame = nullptr;
     QLabel *m_anchorValLbl = nullptr;
+    QButtonGroup *m_anchorGroup = nullptr;
     std::map<QString, QPushButton *> m_anchorButtons;
     QLabel *m_sizeValLbl = nullptr;
     QSlider *m_sizeSlider = nullptr;
@@ -221,6 +261,20 @@ private:
     std::unique_ptr<ThumbnailWorker> m_thumbWorker;
     std::uint64_t m_thumbLoadGen = 0;
     bool m_pendingInitialScroll = false;
+
+    QPointer<StickyNote> m_ownerNote;
+    QMetaObject::Connection m_ownerThemeConn;
+    QMetaObject::Connection m_focusWindowConn;
+    QMetaObject::Connection m_appStateConn;
+    QTimer *m_outsideDismissTimer = nullptr;
+    QTimer *m_systemMoveTimer = nullptr;
+    bool m_systemMoveActive = false;
+    bool m_outsideTrackingInstalled = false;
+    bool m_pendingOutsidePress = false;
+    bool m_dismissedExternally = false;
+    bool m_isClosing = false;
+    int m_modalChildDepth = 0;
+    std::chrono::steady_clock::time_point m_suppressNullFocusUntil{};
 };
 
 }  // namespace washi

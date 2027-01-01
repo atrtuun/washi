@@ -93,7 +93,7 @@ class OptionsPanel : public QWidget {
 public:
     explicit OptionsPanel(
         const QString &currentTheme,
-        const QString &isDecorated = QStringLiteral("vases"),
+        const QString &isDecorated = QString::fromLatin1(config::kDefaultDecorator),
         QWidget *parent = nullptr,
         bool keepOnDesktop = false,
         bool showKeepOnDesktop = true);
@@ -103,6 +103,7 @@ public:
     DeleteButton *deleteBtn() const noexcept { return m_deleteBtn; }
     OptionsToggleButton *keepOnDesktopBtn() const noexcept { return m_keepOnDesktopBtn; }
     QPushButton *decoratorBtn() const noexcept { return m_decoratorBtn; }
+    widgets::RoundedHairlineOverlay *borderOverlay() const noexcept { return m_borderOverlay; }
 
     void setDecoratorType(const QString &decoratorType);
     const QString &decoratorType() const noexcept { return m_decoratorType; }
@@ -124,7 +125,6 @@ protected:
 
 private:
     void setupUi();
-    void refreshDecoratorBtn();
 
     bool m_dismissed = false;
     QString m_currentTheme;
@@ -136,6 +136,7 @@ private:
     DeleteButton *m_deleteBtn = nullptr;
     OptionsToggleButton *m_keepOnDesktopBtn = nullptr;
     QPushButton *m_decoratorBtn = nullptr;
+    widgets::RoundedHairlineOverlay *m_borderOverlay = nullptr;
 };
 
 class EditableTitleLabel : public QWidget {

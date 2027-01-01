@@ -1,10 +1,15 @@
 #include <QApplication>
+#include <QImage>
 #include <QKeyEvent>
 #include <QSignalSpy>
 #include <QTextEdit>
 #include <QtTest>
 
+#include <algorithm>
+#include <cmath>
+
 #include "note_widgets.h"
+#include "theme.h"
 #include "utils.h"
 
 using namespace washi::note_widgets;
@@ -125,7 +130,69 @@ private slots:
     }
 
     void optionsPanelDeleteArmingAndScrollOverlay() {
-        OptionsPanel panel(QStringLiteral("yellow"), QStringLiteral("vases"), nullptr, false, true);
+        constexpr int kIconPx = washi::theme::kMenuIconPx;
+        const QString iconColor = QString::fromLatin1(washi::theme::kMenuTextColor);
+        const auto [expectedIcon, expectedIconSize] =
+            iconWithTextGap(washi::utils::createImageIcon(iconColor, kIconPx), kIconPx);
+        const QImage expectedImg = expectedIcon.pixmap(expectedIconSize, 1.0).toImage();
+        const auto [photoOffIcon, photoOffSize] = iconWithTextGap(
+            washi::utils::createControlIcon(QStringLiteral("photo-off"), iconColor, kIconPx),
+            kIconPx);
+        const QImage photoOffImg = photoOffIcon.pixmap(photoOffSize, 1.0).toImage();
+        QVERIFY(expectedImg != photoOffImg);
+
+        auto verifyDecorateButtonStatic = [&](const OptionsPanel &optPanel) {
+            QPushButton *btn = optPanel.decoratorBtn();
+            QCOMPARE(btn->text(), QStringLiteral("Decorate"));
+            QCOMPARE(btn->iconSize(), expectedIconSize);
+            const QImage actualImg = btn->icon().pixmap(btn->iconSize(), 1.0).toImage();
+            QCOMPARE(actualImg, expectedImg);
+            QVERIFY(actualImg != photoOffImg);
+        };
+
+        OptionsPanel defaultPanel(QStringLiteral("yellow"));
+        QCOMPARE(defaultPanel.decoratorType(), QStringLiteral("none"));
+        verifyDecorateButtonStatic(defaultPanel);
+
+        for (const QString &decId : {
+                 QStringLiteral("bonsai"),
+                 QStringLiteral("checklist"),
+                 QStringLiteral("folder"),
+                 QStringLiteral("sparkle_jar"),
+                 QStringLiteral("megaphone_cat"),
+                 QStringLiteral("custom:sticker.png"),
+                 QStringLiteral("unknown"),
+             }) {
+            OptionsPanel statePanel(QStringLiteral("yellow"), decId);
+            verifyDecorateButtonStatic(statePanel);
+        }
+
+        OptionsPanel panel(QStringLiteral("yellow"), QStringLiteral("bonsai"), nullptr, false, true);
+        verifyDecorateButtonStatic(panel);
+        QVERIFY(panel.borderOverlay() != nullptr);
+        QVERIFY(panel.borderOverlay()->testAttribute(Qt::WA_TransparentForMouseEvents));
+        panel.adjustSize();
+        QCOMPARE(panel.borderOverlay()->geometry(), panel.rect());
+        const QImage panelImg = panel.grab().toImage();
+        const double panelDpr = panelImg.devicePixelRatio();
+        auto panelPixel = [&](int lx, int ly) {
+            const int px = std::clamp(
+                static_cast<int>(std::llround(lx * panelDpr)), 0, panelImg.width() - 1);
+            const int py = std::clamp(
+                static_cast<int>(std::llround(ly * panelDpr)), 0, panelImg.height() - 1);
+            return panelImg.pixelColor(px, py);
+        };
+        const QColor menuBg(QLatin1String(washi::theme::kMenuBgColor));
+        const QColor borderColor(QLatin1String(washi::theme::kMenuBorderColor));
+        const QColor panelEdge = panelPixel(0, panel.height() - 16);
+        QVERIFY(panelEdge.lightness() > menuBg.lightness());
+        QVERIFY(std::abs(panelEdge.red() - borderColor.red()) <= 12);
+        QCOMPARE(panel.cycleDecorator(), QStringLiteral("checklist"));
+        QCOMPARE(panel.cycleDecorator(), QStringLiteral("folder"));
+        QCOMPARE(panel.cycleDecorator(), QStringLiteral("sparkle_jar"));
+        QCOMPARE(panel.cycleDecorator(), QStringLiteral("megaphone_cat"));
+        QCOMPARE(panel.cycleDecorator(), QStringLiteral("none"));
+        QCOMPARE(panel.cycleDecorator(), QStringLiteral("bonsai"));
         QSignalSpy themeSpy(&panel, &OptionsPanel::themeSelected);
         QSignalSpy keepSpy(&panel, &OptionsPanel::keepOnDesktopToggled);
         QSignalSpy delSpy(&panel, &OptionsPanel::deleteRequested);
@@ -140,6 +207,11 @@ private slots:
 
         panel.setDecoratorType(QStringLiteral("none"));
         QCOMPARE(panel.decoratorType(), QStringLiteral("none"));
+        verifyDecorateButtonStatic(panel);
+
+        panel.setDecoratorType(QStringLiteral("custom:foo.png"));
+        QCOMPARE(panel.decoratorType(), QStringLiteral("custom:foo.png"));
+        verifyDecorateButtonStatic(panel);
 
         QVERIFY(!panel.deleteBtn()->isArmed());
         panel.deleteBtn()->click();

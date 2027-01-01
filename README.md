@@ -12,8 +12,8 @@
 <p align="center">
   <img src="screenshots/screenshot-1.png" alt="Washi sticky notes on a Linux desktop" width="49%">
   <img src="screenshots/screenshot-2.png" alt="All seven Washi note colors and a pinned note" width="49%"><br>
-  <img src="screenshots/screenshot-3.png" alt="Formatting, checklists, and the searchable Notes List in Washi" width="49%">
-  <img src="screenshots/screenshot-4.png" alt="Notes folded into floating circles, corner stickers, and the system tray menu" width="49%">
+  <img src="screenshots/screenshot-3.png" alt="Formatting, checklists, in-note find, Notes List, and tray menu in Washi" width="49%">
+  <img src="screenshots/screenshot-4.png" alt="Corner stickers, Settings preferences, and folded floating circles in Washi" width="49%">
 </p>
 
 You're in the middle of something and a thought shows up: a name, a link, something you promised someone. Washi lets you catch it in a second and get back to what you were doing.

@@ -49,5 +49,5 @@ with or without a system tray.
 %{_datadir}/icons/hicolor/scalable/apps/io.github.atrtuun.washi-symbolic.svg
 
 %changelog
-* Wed Dec 30 2026 Aung Thura Tun <aungthura.htun.contact@gmail.com> - 1.0.0-1
+* Fri Jan 01 2027 Aung Thura Tun <aungthura.htun.contact@gmail.com> - 1.0.0-1
 - Initial release.

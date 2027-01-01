@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -8,20 +9,48 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPoint>
+#include <QPointer>
 #include <QPushButton>
 #include <QRect>
 #include <QRectF>
 #include <QShowEvent>
 #include <QSize>
+#include <QSlider>
 #include <QString>
 #include <QWidget>
 
 #include <functional>
 #include <optional>
 
+class QHideEvent;
+class QStyleOptionSlider;
+
 namespace washi::widgets {
 
 const QString &sliderQss();
+
+class WashiSlider : public QSlider {
+    Q_OBJECT
+public:
+    explicit WashiSlider(QWidget *parent = nullptr);
+    explicit WashiSlider(Qt::Orientation orientation, QWidget *parent = nullptr);
+
+protected:
+    void initStyleOption(QStyleOptionSlider *option) const override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
+private:
+    void init();
+    int pixelPosToRangeValue(int pos) const;
+    void cancelDrag();
+
+    bool m_dragging = false;
+    int m_clickOffset = 0;
+};
 
 class DprPixmapLabel : public QLabel {
     Q_OBJECT
@@ -185,6 +214,30 @@ private:
     QColor m_color{0, 0, 0};
     bool m_focused = false;
     bool m_hovered = false;
+};
+
+class RoundedHairlineOverlay : public QWidget {
+    Q_OBJECT
+public:
+    explicit RoundedHairlineOverlay(
+        QWidget *target,
+        double radius,
+        const QColor &color,
+        QWidget *parent = nullptr);
+
+    void setColor(const QColor &color);
+    QColor color() const noexcept { return m_color; }
+    double radius() const noexcept { return m_radius; }
+    void syncToTarget();
+
+protected:
+    bool eventFilter(QObject *obj, QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    QPointer<QWidget> m_target;
+    double m_radius = 0.0;
+    QColor m_color;
 };
 
 }  // namespace washi::widgets
